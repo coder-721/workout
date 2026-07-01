@@ -1,0 +1,1658 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Workout Tracker</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+/* ============================== CSS CUSTOM PROPERTIES ============================== */
+:root{
+  --bg:#ffffff; --text:#111111; --card:#f5f5f5; --muted:#6b7280;
+  --green:#22c55e; --amber:#f59e0b; --border:rgba(0,0,0,0.08);
+  --danger:#ef4444; --accent:#111111; --accent-text:#ffffff;
+  --radius-card:12px; --radius-btn:8px; --space:8px;
+}
+[data-theme="dark"]{
+  --bg:#0f0f0f; --text:#f5f5f5; --card:#1c1c1c; --muted:#9ca3af;
+  --border:rgba(255,255,255,0.08); --accent:#f5f5f5; --accent-text:#0f0f0f;
+}
+*{box-sizing:border-box;}
+html,body{margin:0;padding:0;}
+body{
+  font-family:'Inter',sans-serif; font-size:13px; line-height:1.5;
+  background:var(--bg); color:var(--text);
+  -webkit-font-smoothing:antialiased;
+  padding-bottom:calc(56px + env(safe-area-inset-bottom));
+}
+h1,h2,h3,p{margin:0;}
+button{font-family:inherit;}
+.hidden{display:none !important;}
+
+/* ============================== LAYOUT ============================== */
+#app{max-width:768px;margin:0 auto;min-height:100vh;position:relative;}
+.screen{padding:16px;padding-bottom:24px;}
+.screen-title{font-size:18px;font-weight:700;margin-bottom:12px;}
+
+/* ============================== BOTTOM NAV ============================== */
+#bottom-nav{
+  position:fixed;bottom:0;left:0;right:0;height:56px;
+  padding-bottom:env(safe-area-inset-bottom);
+  background:var(--card);border-top:1px solid var(--border);
+  display:flex;max-width:768px;margin:0 auto;z-index:50;
+}
+.nav-btn{
+  flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;
+  gap:2px;background:none;border:none;color:var(--muted);cursor:pointer;
+  font-size:11px;height:56px;
+}
+.nav-btn .nav-icon{font-size:18px;line-height:1;}
+.nav-btn.active{color:var(--text);font-weight:600;}
+.nav-streak{font-size:10px;color:var(--amber);}
+
+/* ============================== CARDS ============================== */
+.card{
+  background:var(--card);border-radius:var(--radius-card);padding:16px;
+  margin-bottom:8px;box-shadow:0 1px 3px rgba(0,0,0,0.08);
+}
+.card-title{font-size:15px;font-weight:700;}
+.muted{color:var(--muted);font-size:11px;}
+.section-gap{margin-top:16px;}
+
+/* ============================== BUTTONS ============================== */
+.btn{
+  display:inline-flex;align-items:center;justify-content:center;gap:6px;
+  border-radius:var(--radius-btn);border:1px solid var(--border);
+  padding:10px 16px;font-size:13px;font-weight:600;cursor:pointer;
+  background:var(--card);color:var(--text);transition:background 150ms ease;
+}
+.btn-primary{background:var(--accent);color:var(--accent-text);border-color:var(--accent);}
+.btn-ghost{background:transparent;}
+.btn-danger{background:transparent;color:var(--danger);border-color:var(--danger);}
+.btn-block{display:flex;width:100%;}
+.btn-sm{padding:6px 10px;font-size:11px;}
+.btn:disabled{opacity:0.5;cursor:not-allowed;}
+
+/* ============================== HEADER / TODAY ============================== */
+.today-header{margin-bottom:12px;}
+.today-header .week-label{font-size:18px;font-weight:700;}
+.today-header .day-label{font-size:15px;color:var(--muted);margin-top:2px;}
+.header-row{display:flex;justify-content:space-between;align-items:flex-start;gap:8px;}
+.away-toggle{display:flex;align-items:center;gap:6px;font-size:11px;color:var(--muted);}
+.switch{
+  position:relative;width:36px;height:20px;background:var(--border);border-radius:999px;
+  cursor:pointer;flex-shrink:0;transition:background 150ms ease;border:none;
+}
+.switch.on{background:var(--green);}
+.switch .knob{
+  position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;
+  background:#fff;transition:transform 150ms ease;
+}
+.switch.on .knob{transform:translateX(16px);}
+.week-note{
+  background:var(--card);border-left:3px solid var(--amber);border-radius:8px;
+  padding:8px 12px;font-size:11px;color:var(--muted);margin-bottom:12px;white-space:pre-line;
+}
+.timer-banner{
+  background:var(--green);color:#0f0f0f;border-radius:12px;padding:10px 14px;
+  display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;
+  cursor:pointer;font-weight:600;
+}
+.session-meta{display:flex;gap:12px;font-size:11px;color:var(--muted);margin-bottom:12px;}
+
+/* ============================== EXERCISE CARD ============================== */
+.exercise-card .ex-top{display:flex;justify-content:space-between;align-items:flex-start;gap:8px;}
+.ex-name-row{display:flex;align-items:center;gap:6px;flex-wrap:wrap;}
+.info-btn{
+  width:18px;height:18px;border-radius:50%;border:1px solid var(--muted);background:none;
+  color:var(--muted);font-size:11px;display:flex;align-items:center;justify-content:center;
+  cursor:pointer;flex-shrink:0;padding:0;
+}
+.badge{
+  font-size:10px;padding:2px 6px;border-radius:999px;background:var(--amber);
+  color:#111;font-weight:600;
+}
+.badge-excluded{background:var(--border);color:var(--muted);}
+.ex-target{margin-top:2px;}
+.chip-row{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px;}
+.chip{
+  border-radius:8px;border:1px solid var(--border);background:var(--bg);
+  padding:6px 10px;font-size:11px;font-weight:600;cursor:pointer;color:var(--text);
+  transition:background 150ms ease,color 150ms ease,text-decoration 150ms ease;
+}
+.chip.done{background:var(--green);color:#0b2b12;border-color:var(--green);}
+.chip.skipped{background:var(--border);color:var(--muted);text-decoration:line-through;}
+.chip.active{outline:2px solid var(--text);}
+.set-panel{
+  margin-top:10px;padding:10px;border-radius:8px;background:var(--bg);
+  border:1px solid var(--border);
+}
+.field-row{display:flex;gap:8px;margin-bottom:8px;}
+.field{flex:1;display:flex;flex-direction:column;gap:4px;}
+.field label{font-size:11px;color:var(--muted);}
+.field input{
+  border:1px solid var(--border);border-radius:8px;padding:8px;background:var(--card);
+  color:var(--text);font-size:13px;width:100%;
+}
+.last-time{margin-bottom:8px;}
+.panel-actions{display:flex;gap:8px;}
+.plate-toggle{font-size:11px;color:var(--muted);cursor:pointer;margin-top:8px;text-decoration:underline;background:none;border:none;padding:0;}
+.plate-result{font-size:11px;margin-top:6px;color:var(--muted);}
+.exercise-excluded{opacity:0.45;}
+
+/* ============================== MODAL ============================== */
+.modal-overlay{
+  position:fixed;inset:0;background:rgba(0,0,0,0.5);z-index:100;
+  display:flex;align-items:flex-end;justify-content:center;
+}
+.modal-box{
+  background:var(--bg);border-radius:16px 16px 0 0;padding:20px;width:100%;
+  max-width:768px;max-height:80vh;overflow-y:auto;
+}
+.modal-box.centered{border-radius:16px;margin:16px;max-height:70vh;}
+.modal-title{font-size:16px;font-weight:700;margin-bottom:8px;}
+.modal-close{float:right;background:none;border:none;font-size:16px;color:var(--muted);cursor:pointer;}
+
+/* ============================== CALENDAR ============================== */
+.month-nav{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;}
+.month-nav .month-label{font-weight:700;font-size:15px;}
+.month-nav button{background:none;border:none;font-size:18px;color:var(--text);cursor:pointer;padding:4px 12px;}
+.week-summary-bar{height:6px;background:var(--border);border-radius:999px;overflow:hidden;margin-top:8px;}
+.week-summary-fill{height:100%;background:var(--green);}
+.cal-grid{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;}
+.cal-dow{text-align:center;font-size:10px;color:var(--muted);padding:4px 0;}
+.cal-cell{
+  aspect-ratio:1;border-radius:8px;display:flex;align-items:center;justify-content:center;
+  font-size:12px;background:var(--card);cursor:pointer;position:relative;border:2px solid transparent;
+}
+.cal-cell.empty{background:none;cursor:default;}
+.cal-cell.rest{background:var(--border);color:var(--muted);}
+.cal-cell.done{background:var(--green);color:#0b2b12;font-weight:700;}
+.cal-cell.partial{background:var(--amber);color:#2b1c00;font-weight:700;}
+.cal-cell.today{border-color:var(--danger);}
+.cal-legend{display:flex;flex-wrap:wrap;gap:10px;margin-top:12px;font-size:10px;color:var(--muted);}
+.legend-dot{width:8px;height:8px;border-radius:50%;display:inline-block;margin-right:4px;}
+
+/* ============================== PROGRESS ============================== */
+.subtabs{display:flex;gap:8px;margin-bottom:12px;}
+.subtab-btn{
+  flex:1;padding:8px;border-radius:8px;border:1px solid var(--border);background:var(--card);
+  color:var(--muted);cursor:pointer;font-size:12px;font-weight:600;
+}
+.subtab-btn.active{background:var(--text);color:var(--bg);border-color:var(--text);}
+select{
+  width:100%;padding:10px;border-radius:8px;border:1px solid var(--border);
+  background:var(--card);color:var(--text);font-size:13px;margin-bottom:12px;
+}
+canvas{width:100%;background:var(--card);border-radius:12px;}
+.pr-row{display:flex;justify-content:space-between;align-items:center;padding:10px 0;border-bottom:1px solid var(--border);}
+.pr-row:last-child{border-bottom:none;}
+.pr-name{font-weight:600;}
+.pr-value{font-weight:700;}
+.pr-date{font-size:11px;color:var(--muted);}
+
+/* ============================== SETTINGS ============================== */
+.settings-row{display:flex;justify-content:space-between;align-items:center;padding:12px 0;border-bottom:1px solid var(--border);}
+.settings-row:last-child{border-bottom:none;}
+.settings-row label{font-weight:600;}
+.settings-row input[type=date]{padding:8px;border-radius:8px;border:1px solid var(--border);background:var(--bg);color:var(--text);}
+.seg{display:flex;border:1px solid var(--border);border-radius:8px;overflow:hidden;}
+.seg button{border:none;background:var(--bg);color:var(--text);padding:6px 12px;cursor:pointer;font-size:12px;}
+.seg button.active{background:var(--text);color:var(--bg);}
+.glossary-search{margin-bottom:12px;}
+.glossary-entry{padding:10px 0;border-bottom:1px solid var(--border);}
+.glossary-entry:last-child{border-bottom:none;}
+.glossary-name{font-weight:700;margin-bottom:2px;}
+.readonly-note{font-size:11px;color:var(--muted);margin-bottom:8px;}
+.day-summary-row{display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--border);font-size:12px;}
+.day-summary-row:last-child{border-bottom:none;}
+</style>
+</head>
+<body>
+<div id="app">
+
+  <!-- ============================== TODAY SCREEN ============================== -->
+  <section id="screen-today" class="screen"></section>
+
+  <!-- ============================== CALENDAR SCREEN ============================== -->
+  <section id="screen-calendar" class="screen hidden"></section>
+
+  <!-- ============================== PROGRESS SCREEN ============================== -->
+  <section id="screen-progress" class="screen hidden"></section>
+
+  <!-- ============================== SETTINGS SCREEN ============================== -->
+  <section id="screen-settings" class="screen hidden"></section>
+
+  <nav id="bottom-nav">
+    <button class="nav-btn active" data-screen="today">
+      <span class="nav-icon">&#9679;</span><span>Today</span><span id="nav-streak" class="nav-streak"></span>
+    </button>
+    <button class="nav-btn" data-screen="calendar">
+      <span class="nav-icon">&#9638;</span><span>Calendar</span>
+    </button>
+    <button class="nav-btn" data-screen="progress">
+      <span class="nav-icon">&#9650;</span><span>Progress</span>
+    </button>
+    <button class="nav-btn" data-screen="settings">
+      <span class="nav-icon">&#9881;</span><span>Settings</span>
+    </button>
+  </nav>
+</div>
+
+<script>
+'use strict';
+
+/* =====================================================================
+   DATA — hard-coded 8-week programme, no-equipment session, glossary.
+   Set counts and weekly plyometric volumes come from the source plan.
+   Exercises share an `id` (matching the glossary key) across variants
+   so progress/PR tracking aggregates correctly regardless of which
+   day/week label was used ("Lateral raise (8+5 lb combo)" vs "Lateral raise").
+===================================================================== */
+
+// Canonical exercise metadata: id, display name, whether it takes a weight, and the unit label for the reps field.
+const EX = {
+  broadJumps: {id:'broad-jumps', name:'Broad jumps', hasWeight:false, inputLabel:'metres'},
+  squatJumps: {id:'squat-jumps', name:'Squat jumps', hasWeight:false, inputLabel:'metres'},
+  slBounds: {id:'single-leg-bounds', name:'Single-leg bounds', hasWeight:false, inputLabel:'metres'},
+  shortSprints15: {id:'short-sprints', name:'Short sprints (15m)', hasWeight:false, inputLabel:'metres'},
+  shortSprints20: {id:'short-sprints', name:'Short sprints (20m)', hasWeight:false, inputLabel:'metres'},
+  chestPress: {id:'chest-press', name:'Chest press (machine)', hasWeight:true, inputLabel:'reps'},
+  rowsMachine: {id:'rows-machine', name:'Rows (machine)', hasWeight:true, inputLabel:'reps'},
+  latPulldown: {id:'lat-pulldown', name:'Lat pulldown (high cable)', hasWeight:true, inputLabel:'reps'},
+  lateralRaiseA: {id:'lateral-raise', name:'Lateral raise (8+5 lb combo)', hasWeight:true, inputLabel:'reps'},
+  lateralRaiseBC: {id:'lateral-raise', name:'Lateral raise', hasWeight:true, inputLabel:'reps'},
+  tricepExtA: {id:'tricep-extension', name:'Tricep extension (high cable)', hasWeight:true, inputLabel:'reps'},
+  tricepExtBC: {id:'tricep-extension', name:'Tricep extension', hasWeight:true, inputLabel:'reps'},
+  hammerCurls: {id:'hammer-curls', name:'Hammer curls (40 lb)', hasWeight:true, inputLabel:'reps'},
+  pullUps: {id:'pull-ups', name:'Pull-ups', hasWeight:false, inputLabel:'reps'},
+  ringDips: {id:'ring-dips', name:'Ring dips', hasWeight:false, inputLabel:'reps'},
+  wshpuA: {id:'wshpu', name:'Wall-supported handstand push-up (controlled negative)', hasWeight:false, inputLabel:'reps'},
+  wshpuBC: {id:'wshpu', name:'Wall-supported handstand push-up (controlled negative)', hasWeight:false, inputLabel:'reps'},
+  wallWalkA: {id:'wall-walk', name:'Wall walk', hasWeight:false, inputLabel:'metres'},
+  wallWalkBC: {id:'wall-walk', name:'Wall walk', hasWeight:false, inputLabel:'metres'},
+  tuckFrontLever: {id:'tuck-front-lever', name:'Tuck front lever hold', hasWeight:false, inputLabel:'seconds'},
+  lSitHold: {id:'l-sit-hold', name:'L-sit hold', hasWeight:false, inputLabel:'seconds'},
+  muscleUp: {id:'muscle-up', name:'Muscle-up (rings)', hasWeight:false, inputLabel:'reps'},
+  nordicCurl: {id:'nordic-curl', name:'Nordic curl (or slow-eccentric hamstring lowering)', hasWeight:false, inputLabel:'reps'},
+  quadExt: {id:'quad-extension', name:'Quad extension (machine)', hasWeight:true, inputLabel:'reps'},
+  slRdl: {id:'single-leg-rdl', name:'Single-leg RDL (dumbbell)', hasWeight:true, inputLabel:'reps'},
+  bulgarianSplitSquat: {id:'bulgarian-split-squat', name:'Bulgarian split squat (dumbbell)', hasWeight:true, inputLabel:'reps'},
+  standingCalfRaise: {id:'standing-calf-raise', name:'Standing calf raise (dumbbell)', hasWeight:true, inputLabel:'reps'},
+  hollowBodyHold: {id:'hollow-body-hold', name:'Hollow body hold', hasWeight:false, inputLabel:'seconds'},
+  pikePushups: {id:'pike-pushups', name:'Pike push-ups (feet elevated)', hasWeight:false, inputLabel:'reps'},
+  pseudoPlanchePushups: {id:'pseudo-planche-pushups', name:'Pseudo-planche push-ups', hasWeight:false, inputLabel:'reps'},
+  diamondPushups: {id:'diamond-pushups', name:'Diamond push-ups', hasWeight:false, inputLabel:'reps'},
+  freestandingHandstand: {id:'freestanding-handstand', name:'Freestanding handstand practice', hasWeight:false, inputLabel:'seconds'},
+  wallWalksAway: {id:'wall-walk', name:'Wall walks (if wall available)', hasWeight:false, inputLabel:'metres', optional:true},
+  sprintsAway: {id:'short-sprints', name:'Sprints (15-20m)', hasWeight:false, inputLabel:'metres'},
+  pullUpsAway: {id:'pull-ups', name:'Pull-ups (if bar available)', hasWeight:false, inputLabel:'reps', optional:true},
+  tuckFrontLeverAway: {id:'tuck-front-lever', name:'Tuck front lever hold (if bar available)', hasWeight:false, inputLabel:'seconds', optional:true},
+  dipsAway: {id:'dips-rings', name:'Dips (if surface available)', hasWeight:false, inputLabel:'reps', optional:true},
+  proneYTW: {id:'prone-ytw', name:'Prone Y-T-W raises (face down)', hasWeight:false, inputLabel:'reps'},
+  reverseSnowAngels: {id:'reverse-snow-angels', name:'Reverse snow angels (prone)', hasWeight:false, inputLabel:'reps'},
+  supermanHold: {id:'superman-hold', name:'Superman hold', hasWeight:false, inputLabel:'seconds'},
+  lSitAway: {id:'l-sit-hold', name:'L-sit (palms flat on ground)', hasWeight:false, inputLabel:'seconds'},
+  plancheLean: {id:'planche-lean', name:'Planche lean (push-up position, lean past wrists)', hasWeight:false, inputLabel:'seconds'},
+  vUps: {id:'v-ups', name:'V-ups or tuck-ups', hasWeight:false, inputLabel:'reps'}
+};
+
+// Builds one exercise instance for a specific day/week (target text + set count + optional footnote).
+function mk(meta, target, sets, note){
+  return {
+    id: meta.id, name: meta.name, target: target, sets: sets,
+    hasWeight: meta.hasWeight, inputLabel: meta.inputLabel,
+    optional: !!meta.optional, note: note || null
+  };
+}
+
+function upperADay(notes){
+  notes = notes || {};
+  return [
+    mk(EX.chestPress, '7–9 reps to failure', 2),
+    mk(EX.rowsMachine, '7–9 reps to failure', 2),
+    mk(EX.lateralRaiseA, '7–9 reps to failure', 2),
+    mk(EX.tricepExtA, '7–9 reps to failure', 2),
+    mk(EX.hammerCurls, '7–9 reps to failure', 2),
+    mk(EX.pullUps, 'Max reps', 4),
+    mk(EX.ringDips, 'Max reps', 3),
+    mk(EX.wshpuA, '3–5 sec controlled descent, max reps', 3, notes.wshpu),
+    mk(EX.wallWalkA, 'Max distance/height toward vertical', 3, notes.wallWalk),
+    mk(EX.tuckFrontLever, 'Max hold time', 3, notes.tuckFrontLever),
+    mk(EX.lSitHold, 'Max hold time', 3)
+  ];
+}
+
+function upperBDay(notes){
+  notes = notes || {};
+  return [
+    mk(EX.chestPress, '7–9 reps to failure', 2),
+    mk(EX.latPulldown, '7–9 reps to failure', 2),
+    mk(EX.lateralRaiseBC, '7–9 reps to failure', 2),
+    mk(EX.tricepExtBC, '7–9 reps to failure', 2),
+    mk(EX.hammerCurls, '7–9 reps to failure', 2),
+    mk(EX.pullUps, 'Max reps', 4),
+    mk(EX.ringDips, 'Max reps', 3),
+    mk(EX.wshpuBC, 'Max reps', 3, notes.wshpu),
+    mk(EX.wallWalkBC, 'Max distance/height', 3, notes.wallWalk),
+    mk(EX.tuckFrontLever, 'Max hold time', 3, notes.tuckFrontLever),
+    mk(EX.lSitHold, 'Max hold time', 3),
+    mk(EX.muscleUp, 'Max clean reps', 3)
+  ];
+}
+
+function upperCDay(notes){
+  notes = notes || {};
+  return [
+    mk(EX.chestPress, '7–9 reps to failure', 2),
+    mk(EX.rowsMachine, '7–9 reps to failure', 2),
+    mk(EX.lateralRaiseBC, '7–9 reps to failure', 2),
+    mk(EX.tricepExtBC, '7–9 reps to failure', 2),
+    mk(EX.hammerCurls, '7–9 reps to failure', 2),
+    mk(EX.pullUps, 'Max reps', 4),
+    mk(EX.ringDips, 'Max reps', 3),
+    mk(EX.wshpuBC, 'Max reps', 3, notes.wshpu),
+    mk(EX.wallWalkBC, 'Max distance/height', 3, notes.wallWalk),
+    mk(EX.tuckFrontLever, 'Max hold time', 3, notes.tuckFrontLever),
+    mk(EX.lSitHold, 'Max hold time', 3),
+    mk(EX.muscleUp, 'Max clean reps', 3)
+  ];
+}
+
+function lowerDay(cfg){
+  const sprintMeta = cfg.sprintDist === 15 ? EX.shortSprints15 : EX.shortSprints20;
+  const list = [
+    mk(EX.broadJumps, 'Max distance', cfg.broad),
+    mk(EX.squatJumps, 'Max height/explosiveness', cfg.squat),
+    mk(EX.slBounds, 'Max distance per bound', cfg.bounds),
+    mk(sprintMeta, 'Max acceleration effort', cfg.sprints)
+  ];
+  if(cfg.nordic){
+    list.push(mk(EX.nordicCurl, 'Controlled max-effort eccentric', 3));
+  }
+  list.push(mk(EX.quadExt, '7–9 reps to failure', 2));
+  list.push(mk(EX.slRdl, '7–9 reps to failure', 2));
+  list.push(mk(EX.bulgarianSplitSquat, '7–9 reps to failure', 2));
+  list.push(mk(EX.standingCalfRaise, '7–9 reps to failure', 2));
+  list.push(mk(EX.hollowBodyHold, 'Max hold time', 3));
+  return list;
+}
+
+function buildWeek(number, phase, note, lowerCfg, upperNotes){
+  return {
+    number: number,
+    phase: phase,
+    note: note || '',
+    days: [
+      {id:'day1', label:'Upper A', rest:false, exercises: upperADay(upperNotes)},
+      {id:'day2', label:'Lower A', rest:false, exercises: lowerDay(lowerCfg)},
+      {id:'day3', label:'Upper B', rest:false, exercises: upperBDay(upperNotes)},
+      {id:'day4', label:'Lower B', rest:false, exercises: lowerDay(lowerCfg)},
+      {id:'day5', label:'Upper C', rest:false, exercises: upperCDay(upperNotes)},
+      {id:'day6', label:'Lower C', rest:false, exercises: lowerDay(lowerCfg)},
+      {id:'day7', label:'Rest', rest:true, exercises: []}
+    ]
+  };
+}
+
+const WEEKS = [
+  buildWeek(1, 'Phase 1: Explosive Power Priority', '',
+    {broad:4,squat:4,bounds:3,sprints:6,sprintDist:15}, {}),
+  buildWeek(2, 'Phase 1: Explosive Power Priority',
+    'Aim to increase load, reps, or hold time from last week on every exercise where possible.',
+    {broad:4,squat:4,bounds:3,sprints:6,sprintDist:15}, {}),
+  buildWeek(3, 'Phase 1: Explosive Power Priority — Volume Increase',
+    'Front lever note: if tuck hold exceeds 30 seconds for all 3 sets, progress to advanced tuck front lever.',
+    {broad:5,squat:4,bounds:3,sprints:6,sprintDist:20},
+    {tuckFrontLever:'If tuck hold exceeds 30 seconds for all 3 sets, progress to advanced tuck front lever.'}),
+  buildWeek(4, 'Phase 1: Peak Explosive Load',
+    'This is the final high-volume plyometric week. Push for personal bests in jump distance/height and sprint effort.',
+    {broad:5,squat:5,bounds:4,sprints:7,sprintDist:20}, {}),
+  buildWeek(5, 'Phase 2: Strength & Skill Progression',
+    'Weighted lifts: increase load now that plyometric fatigue is reduced — aim to push loads harder this phase.',
+    {broad:2,squat:2,bounds:2,sprints:4,sprintDist:20,nordic:true},
+    {
+      wshpu:'Handstand push-up: begin reducing wall dependency — attempt brief holds with lighter wall contact.',
+      tuckFrontLever:'Front lever: progress toward advanced tuck or straddle hold if not already there.'
+    }),
+  buildWeek(6, 'Phase 2: Strength & Skill Progression',
+    'Continue increasing load on weighted lifts and hold time on skill work from Week 5.',
+    {broad:2,squat:2,bounds:2,sprints:4,sprintDist:20,nordic:true}, {}),
+  buildWeek(7, 'Phase 2: Late-Stage Skill Push', '',
+    {broad:2,squat:2,bounds:2,sprints:4,sprintDist:20,nordic:true},
+    {
+      wshpu:'Handstand push-up: attempt brief freestanding balance (no wall contact) between reps if control allows.',
+      wallWalk:'Wall walk: push for full vertical wall walk with a brief held pause at the top.',
+      tuckFrontLever:'Front lever: attempt straddle or full front lever hold if advanced tuck feels controlled for 20+ seconds.'
+    }),
+  buildWeek(8, 'Phase 2: Final Week — Testing & Consolidation',
+    'Final week of the block — where relevant, treat top sets as a test of progress: max pull-up reps, longest front lever hold, chest press proxy load for bench, best sprint effort, longest handstand push-up wall-assisted or freestanding hold.',
+    {broad:2,squat:2,bounds:2,sprints:4,sprintDist:20,nordic:true}, {})
+];
+
+// No-equipment "away day" session — 4 blocks. Optional rows require a bar/branch/dip surface.
+const NO_EQUIP = {
+  blocks: [
+    {name:'Explosive Lower Body', exercises:[
+      mk(EX.broadJumps, 'Max distance', 4),
+      mk(EX.squatJumps, 'Max height / explosiveness', 4),
+      mk(EX.slBounds, 'Max distance per bound', 3),
+      mk(EX.sprintsAway, 'Max acceleration effort', 5)
+    ]},
+    {name:'Upper Body Push', exercises:[
+      mk(EX.pikePushups, 'Max reps', 3),
+      mk(EX.pseudoPlanchePushups, 'Max reps', 3),
+      mk(EX.diamondPushups, 'Max reps', 3),
+      mk(EX.freestandingHandstand, '10–15 min: kick-ups, holds, bail practice', 1),
+      mk(EX.wallWalksAway, 'Max distance / height', 3)
+    ]},
+    {name:'Upper Body Pull', exercises:[
+      mk(EX.pullUpsAway, 'Max reps', 4),
+      mk(EX.tuckFrontLeverAway, 'Max hold time', 3),
+      mk(EX.dipsAway, 'Max reps', 3),
+      mk(EX.proneYTW, '8–10 reps each position', 2),
+      mk(EX.reverseSnowAngels, '8–10 slow reps', 3),
+      mk(EX.supermanHold, 'Max hold time', 3)
+    ]},
+    {name:'Core & Skill Work', exercises:[
+      mk(EX.hollowBodyHold, 'Max hold time', 3),
+      mk(EX.lSitAway, 'Max hold time', 3),
+      mk(EX.plancheLean, '15–20 sec hold', 3),
+      mk(EX.vUps, '12–15 reps', 3)
+    ]}
+  ]
+};
+NO_EQUIP.exercises = NO_EQUIP.blocks.reduce(function(acc, b){ return acc.concat(b.exercises); }, []);
+
+// Full exercise glossary, alphabetical, keyed by the same `id` used in EX above.
+const GLOSSARY = [
+  {id:'broad-jumps', name:'Broad jumps', description:'A horizontal plyometric jump. Stand feet shoulder-width apart, swing the arms back, hinge at the hips, then explode forward driving the arms for momentum. Land softly on both feet with knees bent. Each set is multiple jumps for distance; reset fully between reps.'},
+  {id:'bulgarian-split-squat', name:'Bulgarian split squat', description:'A single-leg squat with the rear foot elevated on a surface roughly knee height behind you. Lower the front knee toward the floor in a controlled descent, keeping the torso upright, then drive back up through the front heel. Holding a dumbbell in each hand adds load. Demands balance, hip flexor mobility, and single-leg quad strength.'},
+  {id:'chest-press', name:'Chest press (machine)', description:"A horizontal push on the machine's chest press station. Grip the handles at chest height and press to full arm extension, then return under control. The machine path removes stabiliser demand compared to a barbell, making it a practical proxy for bench press strength when no barbell is available."},
+  {id:'diamond-pushups', name:'Diamond push-ups', description:'A push-up with the hands placed close together beneath the sternum, thumbs and index fingers forming a diamond shape. This geometry shifts the primary load from the chest to the triceps and inner pectorals. Lower the chest toward the hands and press back up.'},
+  {id:'dips-rings', name:'Dips (rings)', description:'A vertical push performed on gymnastics rings. Grip a ring in each hand, start at the top with arms locked, lower until the upper arms are roughly parallel to the floor, then press back up. Rings are unstable compared to fixed bars, dramatically increasing demand on shoulder stabilisers and chest. Do not use parallettes for this exercise.'},
+  {id:'freestanding-handstand', name:'Freestanding handstand practice', description:'Kick-up and balance practice for a freestanding inverted hold with no wall contact. The goal is proprioception and balance: practice kick-ups, brief holds, controlled bails, and fingertip pressure adjustments. This is the specific skill wall-supported work cannot train, so away-day sessions are ideal for dedicated freestanding practice.'},
+  {id:'hammer-curls', name:'Hammer curls (40 lb)', description:'A dumbbell curl performed with a neutral (palms-facing-inward) grip, like holding a hammer. This shifts emphasis toward the brachialis and brachioradialis in addition to the bicep, building overall arm thickness. Use the 40 lb dumbbell for a loaded stimulus near the end of the session.'},
+  {id:'hollow-body-hold', name:'Hollow body hold', description:'A core isometric hold: lie on your back, press the lower back firmly into the floor, extend arms overhead and legs out low, and hold. The body forms a slight concave shape. A strong hollow is the foundational position for all gymnastics movements and directly supports handstands, front levers, and muscle-ups.'},
+  {id:'l-sit-hold', name:'L-sit hold', description:"An isometric hold where the body is supported on the hands with legs extended horizontally, forming an 'L' shape. On a flat floor it is harder than on parallettes because the hips must clear the ground with no height advantage. Builds hip flexor strength, compression, and tricep lock-out stability."},
+  {id:'lat-pulldown', name:'Lat pulldown (high cable)', description:'A vertical pulling exercise on the high cable station. Grip the bar or attachment wide, sit with thighs secured, and pull the bar down to chest height while driving the elbows down and back. Release slowly to full arm extension. Primarily targets the latissimus dorsi and builds pulling strength alongside pull-ups.'},
+  {id:'lateral-raise', name:'Lateral raise', description:'A shoulder isolation exercise. With a dumbbell in each hand, raise both arms out to the sides to shoulder height with a slight forward tilt, then lower under control. Targets the medial deltoid. An 8 lb plus 5 lb dumbbell held together creates a 13 lb combination when heavier dumbbells are unavailable.'},
+  {id:'muscle-up', name:'Muscle-up (rings)', description:'An advanced combined pulling and pushing movement on gymnastics rings. Begin in a dead hang, perform an explosive pull driving the rings to hip level, transition the wrists over the top of the rings, and finish by pressing to a straight-arm support. Requires pulling strength, explosive power, and a skilled transition.'},
+  {id:'nordic-curl', name:'Nordic curl', description:'A demanding hamstring eccentric exercise. Anchor the feet under something immovable, start kneeling upright, and lower the body toward the floor as slowly as possible using only hamstring tension. Use the hands to catch yourself at the bottom and push back to the start. Builds the hamstring resilience that reduces sprint and jump injury risk.'},
+  {id:'pike-pushups', name:'Pike push-ups (feet elevated)', description:'A shoulder-dominant push-up with the hips raised high so the body forms an inverted V. Elevating the feet on a surface increases the angle toward vertical, placing more load on the anterior deltoids. The primary bodyweight substitute for overhead pressing and handstand push-up strength on equipment-free days.'},
+  {id:'planche-lean', name:'Planche lean', description:'A static hold in a push-up position with the shoulders leaning several inches forward of the wrists. This dramatically increases the straight-arm load on the anterior shoulders and chest. Directly trains the pressing strength pattern required for a press-to-handstand.'},
+  {id:'prone-ytw', name:'Prone Y-T-W raises', description:'Three consecutive rear-chain shoulder exercises performed lying face down. Lift the arms to spell the letter: Y (arms angled overhead), T (arms straight out to the sides), W (elbows bent at 90° with hands up). Targets rear deltoids, lower traps, and rotator cuff — the stabilisers that resist shoulder impingement under heavy pressing load.'},
+  {id:'pseudo-planche-pushups', name:'Pseudo-planche push-ups', description:'A push-up with the hands rotated to point backward and placed beside the hips rather than at shoulder level. The body must lean forward to maintain balance, shifting load onto the front deltoids and chest in a straight-arm position. A direct precursor to planche skill development.'},
+  {id:'pull-ups', name:'Pull-ups', description:'A vertical pulling exercise on a fixed bar. Hang with palms facing away (overhand grip), pull until the chin clears the bar, and lower under control. The foundational upper-body pull. At high rep counts it also serves as skill-specific endurance for front lever and muscle-up progressions.'},
+  {id:'quad-extension', name:'Quad extension (machine)', description:"A seated isolation exercise on the machine's leg extension station. Sit with the padded arm across the shins, extend the knees to full lock-out, and lower under control. Isolates the quadriceps directly without requiring balance, making it a useful complement to the compound lower-body movements in this programme."},
+  {id:'reverse-snow-angels', name:'Reverse snow angels (prone)', description:'Lie face down with arms extended overhead just above the floor. Slowly sweep both arms in an arc down toward the hips, keeping them elevated throughout, then return. Activates the entire posterior shoulder girdle and middle back. A low-load scapular stabiliser exercise that supports heavy overhead pressing.'},
+  {id:'ring-dips', name:'Ring dips', description:'Dips performed on gymnastics rings, which are inherently unstable and require continuous shoulder stabilisation throughout the movement. Start at the top with arms locked and rings turned out slightly, lower under control until shoulders are below elbows, and press back up. Significantly more demanding on the rotator cuff than bar dips.'},
+  {id:'rows-machine', name:'Rows (machine)', description:"A horizontal pulling exercise on the machine's cable row station. Grip the handles, sit upright, and pull toward the lower chest while squeezing the shoulder blades together. Release slowly to full arm extension. Targets the rhomboids, mid-trapezius, rear deltoids, and biceps."},
+  {id:'short-sprints', name:'Short sprints', description:'All-out acceleration sprints over 15 or 20 metres from a standing start. The focus is maximum effort from the first stride. Full recovery between sets (at least 60–90 seconds). Directly trains the first-step explosiveness and acceleration mechanics that transfer to soccer sprint speed and vertical jump power.'},
+  {id:'single-leg-bounds', name:'Single-leg bounds', description:'A plyometric bounding exercise: push off one foot explosively, drive the opposite knee up, and cover maximum horizontal distance before landing on the other foot. Alternating legs each stride. Trains single-leg power and the elastic energy storage used in sprint acceleration and cutting movements.'},
+  {id:'single-leg-rdl', name:'Single-leg RDL (dumbbell)', description:'A Romanian deadlift performed on one leg. Hold a dumbbell in the hand opposite the stance leg, hinge forward at the hip while extending the free leg behind you, and lower the dumbbell toward the floor. Return to standing by driving the hip forward. Trains the hamstrings, glutes, and hip stability simultaneously.'},
+  {id:'squat-jumps', name:'Squat jumps', description:'A vertical plyometric exercise. Lower into a squat then explode upward as high as possible, fully extending the hips, knees, and ankles at take-off. Land softly and immediately reset for the next rep. Directly trains vertical jump height and the triple-extension mechanics needed for soccer headers and first-step acceleration.'},
+  {id:'standing-calf-raise', name:'Standing calf raise (dumbbell)', description:'Hold a dumbbell at your side, stand on the edge of a step or flat ground, and rise onto the balls of the feet as high as possible, then lower under control. Trains the gastrocnemius and soleus, the primary muscles generating propulsive force in sprinting and jumping take-off.'},
+  {id:'superman-hold', name:'Superman hold', description:'Lie face down with arms extended overhead. Simultaneously lift the arms, chest, and legs off the floor and hold. Trains the entire posterior chain — erectors, glutes, hamstrings, and rear deltoids — as a low-load complement to heavier pulling and hip hinge work.'},
+  {id:'tuck-front-lever', name:'Tuck front lever hold', description:'A gymnastics isometric hold on a pull-up bar or rings. From a dead hang, pull the body horizontal and hold with knees tucked tightly to the chest. The back must be straight, hips level, and arms locked. A stepping stone toward the full front lever. Progress to advanced tuck (hips extended, knees still bent) once a solid tuck hold exceeds 30 seconds.'},
+  {id:'tricep-extension', name:'Tricep extension (high cable)', description:'A tricep isolation exercise on the high cable pulley. Face the machine, grip a rope or bar attachment, and push the attachment downward to full elbow extension while keeping the upper arms pinned at the sides. Return slowly. Isolates the triceps, the primary movers in all pressing movements including the chest press and handstand push-up.'},
+  {id:'v-ups', name:'V-ups', description:'A dynamic core exercise: lie flat on your back, then simultaneously lift both straight legs and your upper body, reaching the hands toward the feet so the body forms a V. Lower with control. Trains the hip flexors and rectus abdominis through their full range, complementing the isometric hollow body hold.'},
+  {id:'wall-walk', name:'Wall walk', description:'Begin in a push-up position with feet against the base of a wall. Walk the feet up the wall while walking the hands backward toward it, until reaching a near-vertical handstand position. Walk back down under control. Builds straight-arm pressing strength and shoulder stability in an overhead position — directly training toward a press-to-handstand.'},
+  {id:'wshpu', name:'Wall-supported handstand push-up (controlled negative)', description:'A handstand push-up with the feet resting against a wall for balance support. Kick up into a wall handstand, then lower the head toward the floor over a controlled 3–5 second count, and press back up. The wall removes the balance demand so the session focuses purely on pressing strength toward the freestanding press-to-handstand goal.'}
+];
+const GLOSSARY_BY_ID = {};
+GLOSSARY.forEach(function(g){ GLOSSARY_BY_ID[g.id] = g; });
+
+/* =====================================================================
+   STORAGE — the only module that touches localStorage directly.
+   Everything else in the app reads/writes through these methods.
+===================================================================== */
+const STORAGE_PREFIX = 'wt:';
+const DEFAULT_PREFS = {
+  startDate: null,        // YYYY-MM-DD — date Week1 Day1 began
+  unit: 'lb',             // 'lb' | 'kg'
+  theme: null,            // null = follow system, else 'light' | 'dark'
+  restWeighted: 90,       // seconds
+  restBodyweight: 60,     // seconds
+  plateCalcEnabled: false
+};
+
+const Storage = {
+  get(key, fallback){
+    try{
+      const raw = localStorage.getItem(STORAGE_PREFIX + key);
+      return raw === null ? fallback : JSON.parse(raw);
+    }catch(e){
+      return fallback;
+    }
+  },
+  set(key, value){
+    localStorage.setItem(STORAGE_PREFIX + key, JSON.stringify(value));
+  },
+  remove(key){
+    localStorage.removeItem(STORAGE_PREFIX + key);
+  },
+  clear(){
+    localStorage.clear();
+  },
+  // -- domain helpers, still routed through get/set above --
+  getPrefs(){ return Object.assign({}, DEFAULT_PREFS, this.get('prefs', {})); },
+  setPrefs(p){ this.set('prefs', p); },
+  getLogs(){ return this.get('logs', {}); },
+  getLog(dateISO){ const logs = this.getLogs(); return logs[dateISO] || null; },
+  // Historical (finished) logs are never silently overwritten — callers must
+  // explicitly unlock a day (UI "Edit" button) before saving over it again.
+  saveLog(dateISO, entry){
+    const logs = this.getLogs();
+    logs[dateISO] = entry;
+    this.set('logs', logs);
+  },
+  exportAll(){
+    return {
+      exportedAt: new Date().toISOString(),
+      prefs: this.getPrefs(),
+      logs: this.getLogs()
+    };
+  }
+};
+
+/* =====================================================================
+   UTILS — date math, week/day lookup, streak, formatting.
+===================================================================== */
+const Utils = {
+  pad2(n){ return n < 10 ? '0' + n : '' + n; },
+
+  formatISO(date){
+    return date.getFullYear() + '-' + this.pad2(date.getMonth() + 1) + '-' + this.pad2(date.getDate());
+  },
+  parseISO(iso){
+    const parts = iso.split('-').map(Number);
+    return new Date(parts[0], parts[1] - 1, parts[2]);
+  },
+  todayISO(){ return this.formatISO(new Date()); },
+  addDaysISO(iso, n){
+    const d = this.parseISO(iso);
+    d.setDate(d.getDate() + n);
+    return this.formatISO(d);
+  },
+  diffDaysISO(iso, baseIso){
+    const a = this.parseISO(iso), b = this.parseISO(baseIso);
+    return Math.round((a - b) / 86400000);
+  },
+  formatFriendly(iso){
+    const d = this.parseISO(iso);
+    return d.toLocaleDateString(undefined, {weekday:'short', month:'short', day:'numeric', year:'numeric'});
+  },
+
+  // Maps a calendar date to {week, day} (1-indexed) given the configured start date.
+  // Returns null if no start date is set or the date precedes Week 1 Day 1.
+  getWeekDay(iso, startDateIso){
+    if(!startDateIso) return null;
+    const diff = this.diffDaysISO(iso, startDateIso);
+    if(diff < 0) return null;
+    return { week: Math.floor(diff / 7) + 1, day: (diff % 7) + 1 };
+  },
+
+  getDayData(week, day){
+    if(week < 1 || week > 8) return null;
+    return WEEKS[week - 1].days[day - 1];
+  },
+
+  formatClock(totalSeconds){
+    const s = Math.max(0, Math.floor(totalSeconds));
+    const m = Math.floor(s / 60);
+    const rem = s % 60;
+    return m + ':' + this.pad2(rem);
+  },
+  formatElapsed(ms){
+    const totalSec = Math.floor(ms / 1000);
+    const h = Math.floor(totalSec / 3600);
+    const m = Math.floor((totalSec % 3600) / 60);
+    const s = totalSec % 60;
+    if(h > 0) return h + ':' + this.pad2(m) + ':' + this.pad2(s);
+    return m + ':' + this.pad2(s);
+  },
+
+  // Consecutive training-day streak, ending today. Rest days don't break it;
+  // today not being finished yet doesn't break it either (only a *missed* training day does).
+  computeStreak(){
+    const prefs = Storage.getPrefs();
+    if(!prefs.startDate) return 0;
+    let count = 0;
+    let cursor = this.todayISO();
+    let isToday = true;
+    while(true){
+      const wd = this.getWeekDay(cursor, prefs.startDate);
+      if(!wd || wd.week < 1 || wd.week > 8) break;
+      const day = this.getDayData(wd.week, wd.day);
+      if(day.rest){
+        cursor = this.addDaysISO(cursor, -1);
+        isToday = false;
+        continue;
+      }
+      const log = Storage.getLog(cursor);
+      if(log && log.finishedAt){
+        count++;
+        cursor = this.addDaysISO(cursor, -1);
+        isToday = false;
+        continue;
+      }
+      if(isToday){
+        cursor = this.addDaysISO(cursor, -1);
+        isToday = false;
+        continue;
+      }
+      break;
+    }
+    return count;
+  },
+
+  // Session key used to store/retrieve a log entry: plain date for a scheduled day,
+  // or a synthetic key for an away-day swap so it doesn't collide with the scheduled session.
+  sessionExercises(isAway, week, day){
+    if(isAway) return NO_EQUIP.exercises;
+    const d = this.getDayData(week, day);
+    return d ? d.exercises : [];
+  },
+
+  weightUnitLabel(prefs){ return prefs.unit === 'kg' ? 'kg' : 'lb'; },
+
+  // Best set among logged sets for one exercise within a session log (excludes skipped/empty).
+  bestSetForExercise(sessionExLog){
+    if(!sessionExLog || !sessionExLog.sets) return null;
+    let best = null;
+    sessionExLog.sets.forEach(function(s){
+      if(!s || s.skipped) return;
+      if(s.reps === null || s.reps === undefined) return;
+      if(best === null) { best = s; return; }
+      const cur = (s.weight || 0) * s.reps;
+      const prev = (best.weight || 0) * best.reps;
+      if(cur > prev) best = s;
+    });
+    return best;
+  }
+};
+
+/* =====================================================================
+   STATE — in-memory UI state (not persisted; persisted data lives via Storage).
+===================================================================== */
+const State = {
+  screen: 'today',
+  calendar: { year: new Date().getFullYear(), month: new Date().getMonth() },
+  progress: { subtab: 'lifts', selectedLift: null, selectedBodyweight: null },
+  today: {
+    isAway: false,
+    openPanel: null,       // exercise id with an open input panel
+    unlockedDates: {}      // dateISO -> true; transient "Edit" unlock for finished sessions
+  },
+  timer: { remaining: 0, total: 0, running: false, label: '', intervalId: null },
+  sessionClockIntervalId: null
+};
+
+/* =====================================================================
+   REST TIMER — persistent banner (not a modal), configurable defaults.
+===================================================================== */
+function startRestTimer(seconds, label){
+  clearInterval(State.timer.intervalId);
+  State.timer.total = seconds;
+  State.timer.remaining = seconds;
+  State.timer.running = true;
+  State.timer.label = label;
+  UI.renderTimerBanner();
+  State.timer.intervalId = setInterval(function(){
+    State.timer.remaining--;
+    if(State.timer.remaining <= 0){
+      clearInterval(State.timer.intervalId);
+      State.timer.running = false;
+    }
+    UI.renderTimerBanner();
+  }, 1000);
+}
+function dismissRestTimer(){
+  clearInterval(State.timer.intervalId);
+  State.timer.running = false;
+  UI.renderTimerBanner();
+}
+
+/* =====================================================================
+   THEME — respects prefers-color-scheme on first load, then user choice.
+===================================================================== */
+function applyTheme(){
+  const prefs = Storage.getPrefs();
+  let theme = prefs.theme;
+  if(!theme){
+    theme = (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light';
+  }
+  document.documentElement.setAttribute('data-theme', theme);
+}
+
+/* =====================================================================
+   UI — all rendering lives here. One object, one method per concern.
+===================================================================== */
+const UI = {};
+
+function escapeHtml(str){
+  return String(str).replace(/[&<>"']/g, function(ch){
+    return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch];
+  });
+}
+
+/* ---------- shared helpers used by more than one screen ---------- */
+function currentSessionExercises(){
+  const prefs = Storage.getPrefs();
+  const todayIso = Utils.todayISO();
+  const log = Storage.getLog(todayIso);
+  const isAway = log ? !!log.isAway : State.today.isAway;
+  if(isAway) return NO_EQUIP.exercises;
+  const wd = Utils.getWeekDay(todayIso, prefs.startDate);
+  if(!wd || wd.week > 8) return [];
+  const dayData = Utils.getDayData(wd.week, wd.day);
+  return dayData ? dayData.exercises : [];
+}
+function findExerciseMeta(exId){
+  return currentSessionExercises().find(function(e){ return e.id === exId; });
+}
+function hasAnyLoggedSets(log){
+  if(!log) return false;
+  return Object.keys(log.exercises).some(function(id){
+    return log.exercises[id].sets.some(function(s){ return s && (s.skipped || (s.reps !== null && s.reps !== undefined)); });
+  });
+}
+function allSetsResolved(exercises, log){
+  return exercises.every(function(ex){
+    if(log.excludedOptional && log.excludedOptional.indexOf(ex.id) !== -1) return true;
+    const exLog = log.exercises[ex.id];
+    if(!exLog) return false;
+    for(let i = 0; i < ex.sets; i++){
+      const s = exLog.sets[i];
+      if(!s) return false;
+      if(!s.skipped && (s.reps === null || s.reps === undefined)) return false;
+    }
+    return true;
+  });
+}
+function formatSetShort(ex, set, prefs){
+  const unit = Utils.weightUnitLabel(prefs);
+  if(ex.hasWeight){
+    if(set.weight !== null && set.weight !== undefined) return set.weight + ' ' + unit + ' × ' + set.reps + ' reps';
+    return set.reps + ' reps';
+  }
+  if(ex.inputLabel === 'seconds') return set.reps + ' sec';
+  if(ex.inputLabel === 'metres') return set.reps + ' m';
+  return set.reps + ' reps';
+}
+function getLastTime(exerciseId, beforeDateIso){
+  const logs = Storage.getLogs();
+  const dates = Object.keys(logs).filter(function(d){ return d < beforeDateIso; }).sort();
+  for(let i = dates.length - 1; i >= 0; i--){
+    const l = logs[dates[i]];
+    const exLog = l.exercises && l.exercises[exerciseId];
+    if(!exLog) continue;
+    const validSets = exLog.sets.filter(function(s){ return s && !s.skipped && s.reps !== null && s.reps !== undefined; });
+    if(validSets.length === 0) continue;
+    const best = Utils.bestSetForExercise(exLog) || validSets[validSets.length - 1];
+    return { date: dates[i], set: best };
+  }
+  return null;
+}
+function computePlates(totalWeight, unit){
+  const bar = unit === 'kg' ? 20 : 45;
+  const platesAvail = unit === 'kg' ? [20, 15, 10, 5, 2.5, 1.25] : [45, 35, 25, 10, 5, 2.5];
+  if(!totalWeight || totalWeight <= bar) return 'Enter a weight above the bar (' + bar + ' ' + unit + ') to calculate.';
+  let perSide = (totalWeight - bar) / 2;
+  const used = [];
+  platesAvail.forEach(function(p){
+    while(perSide + 1e-9 >= p){ used.push(p); perSide -= p; }
+  });
+  const leftover = Math.round(perSide * 100) / 100;
+  let text = 'Per side: ' + (used.length ? used.join(' + ') + ' ' + unit : 'none');
+  if(leftover > 0.01) text += ' (' + leftover + ' ' + unit + ' left over — not achievable with standard plates)';
+  return text;
+}
+
+/* ---------- Today screen ---------- */
+UI.freshLogDraft = function(dateIso, isAway, wd, dayData){
+  const exercises = isAway ? NO_EQUIP.exercises : (dayData ? dayData.exercises : []);
+  const exMap = {};
+  exercises.forEach(function(ex){
+    exMap[ex.id] = { sets: new Array(ex.sets).fill(null).map(function(){ return {reps:null, weight:null, skipped:false}; }) };
+  });
+  return {
+    week: isAway ? null : (wd ? wd.week : null),
+    day: isAway ? null : (wd ? wd.day : null),
+    isAway: isAway,
+    label: isAway ? 'No-Equipment Session' : ('Week ' + wd.week + ' · Day ' + wd.day + ' — ' + dayData.label),
+    excludedOptional: [],
+    exercises: exMap,
+    startedAt: null,
+    finishedAt: null
+  };
+};
+
+UI.renderToday = function(){
+  const container = document.getElementById('screen-today');
+  const prefs = Storage.getPrefs();
+  if(!prefs.startDate){
+    container.innerHTML = UI.todayNoStartDateHTML();
+    return;
+  }
+  const todayIso = Utils.todayISO();
+  const wd = Utils.getWeekDay(todayIso, prefs.startDate);
+  if(!wd){
+    container.innerHTML = '<div class="card"><p><strong>Not started yet.</strong></p><p class="muted">Your programme starts on ' + escapeHtml(Utils.formatFriendly(prefs.startDate)) + '.</p></div>';
+    return;
+  }
+  if(wd.week > 8){
+    container.innerHTML = '<div class="card"><p class="card-title">Programme complete!</p><p class="muted">All 8 weeks are done. Adjust your start date in Settings to run it again.</p></div>';
+    return;
+  }
+  const dayData = Utils.getDayData(wd.week, wd.day);
+  let log = Storage.getLog(todayIso);
+  const isAway = log ? !!log.isAway : State.today.isAway;
+  State.today.isAway = isAway;
+  const exercises = isAway ? NO_EQUIP.exercises : dayData.exercises;
+  const isRest = dayData.rest && !isAway;
+  if(!log) log = UI.freshLogDraft(todayIso, isAway, wd, dayData);
+  const finished = !!log.finishedAt;
+  const locked = finished && !State.today.unlockedDates[todayIso];
+
+  let html = '';
+  html += UI.todayHeaderHTML(wd, dayData, isAway, log, finished);
+  if(WEEKS[wd.week - 1].note && !isAway){
+    html += '<div class="week-note">' + escapeHtml(WEEKS[wd.week - 1].note) + '</div>';
+  }
+  html += UI.timerBannerHTML();
+  if(isRest){
+    html += '<div class="card"><p class="card-title">Rest day</p><p class="muted">No scheduled training today. Toggle "Away day?" above if you want to log a no-equipment session anyway.</p></div>';
+  } else {
+    html += UI.exerciseListHTML(exercises, log, locked, isAway, prefs);
+    if(!locked) html += UI.finishSessionHTML(exercises, log);
+  }
+  container.innerHTML = html;
+  UI.startSessionClockIfNeeded(log, finished);
+};
+
+UI.todayNoStartDateHTML = function(){
+  return '<div class="card"><p class="card-title">Set your start date</p>'
+    + '<p class="muted">Tell us when Week 1 Day 1 began so we can show today’s session.</p>'
+    + '<div class="field" style="margin-top:12px;"><input type="date" id="inline-start-date"></div>'
+    + '<button class="btn btn-primary btn-block section-gap" data-action="set-start-date-inline">Save start date</button>'
+    + '</div>';
+};
+
+UI.todayHeaderHTML = function(wd, dayData, isAway, log, finished){
+  const label = isAway ? 'Away Day — No-Equipment Session' : ('Day ' + wd.day + ' — ' + dayData.label);
+  let meta = '';
+  if(!finished && log.startedAt){
+    meta += '<span>Session: <span id="session-clock">' + Utils.formatElapsed(Date.now() - new Date(log.startedAt).getTime()) + '</span></span>';
+  }
+  if(finished){
+    meta += '<span>Finished ' + new Date(log.finishedAt).toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'})
+      + ' <button class="btn btn-sm btn-ghost" data-action="unlock-today">Edit</button></span>';
+  }
+  return '<div class="today-header">'
+    + '<div class="header-row">'
+    + '<div><div class="week-label">Week ' + wd.week + ' of 8</div><div class="day-label">' + escapeHtml(label) + '</div></div>'
+    + '<div class="away-toggle"><span>Away day?</span><button class="switch ' + (isAway ? 'on' : '') + '" data-action="toggle-away"><span class="knob"></span></button></div>'
+    + '</div>'
+    + (meta ? '<div class="session-meta">' + meta + '</div>' : '')
+    + '</div>';
+};
+
+UI.timerBannerHTML = function(){
+  if(!State.timer.running) return '';
+  return '<div class="timer-banner" id="timer-banner" data-action="dismiss-timer">'
+    + '<span>Rest — ' + escapeHtml(State.timer.label) + '</span>'
+    + '<span>' + Utils.formatClock(State.timer.remaining) + '</span></div>';
+};
+UI.renderTimerBanner = function(){
+  const existing = document.getElementById('timer-banner');
+  if(State.timer.running){
+    if(existing){
+      existing.querySelector('span:last-child').textContent = Utils.formatClock(State.timer.remaining);
+    } else if(State.screen === 'today'){
+      UI.renderToday();
+    }
+  } else if(existing){
+    existing.remove();
+  }
+};
+
+UI.setPanelHTML = function(ex, setIdx, log, prefs){
+  const unit = Utils.weightUnitLabel(prefs);
+  const last = getLastTime(ex.id, Utils.todayISO());
+  const lastText = last
+    ? ('Last time: ' + formatSetShort(ex, last.set, prefs) + ' (' + Utils.formatFriendly(last.date) + ')')
+    : 'No previous data for this exercise yet.';
+  const repsLabel = ex.inputLabel === 'seconds' ? 'Seconds' : ex.inputLabel === 'metres' ? 'Metres' : 'Reps';
+  const weightFieldHtml = ex.hasWeight
+    ? ('<div class="field"><label for="w-' + ex.id + '-' + setIdx + '">Weight (' + unit + ')</label>'
+      + '<input type="number" inputmode="decimal" id="w-' + ex.id + '-' + setIdx + '" placeholder="optional"></div>')
+    : '';
+  const plateHtml = (ex.hasWeight && prefs.plateCalcEnabled)
+    ? ('<button class="plate-toggle" data-action="toggle-plate" data-ex-id="' + ex.id + '" data-set-idx="' + setIdx + '">Plate calc</button>'
+      + '<div class="plate-result hidden" id="plate-' + ex.id + '-' + setIdx + '"></div>')
+    : '';
+  return '<div class="set-panel">'
+    + '<p class="muted last-time">' + escapeHtml(lastText) + '</p>'
+    + '<div class="field-row">'
+    + weightFieldHtml
+    + '<div class="field"><label for="r-' + ex.id + '-' + setIdx + '">' + repsLabel + '</label>'
+    + '<input type="number" inputmode="decimal" id="r-' + ex.id + '-' + setIdx + '" placeholder="' + repsLabel.toLowerCase() + '"></div>'
+    + '</div>'
+    + plateHtml
+    + '<div class="panel-actions">'
+    + '<button class="btn btn-ghost" data-action="skip-set" data-ex-id="' + ex.id + '" data-set-idx="' + setIdx + '">Skip</button>'
+    + '<button class="btn btn-primary" data-action="done-set" data-ex-id="' + ex.id + '" data-set-idx="' + setIdx + '">Done</button>'
+    + '</div>'
+    + '</div>';
+};
+
+UI.exerciseListHTML = function(exercises, log, locked, isAway, prefs){
+  return exercises.map(function(ex){
+    const excluded = isAway && ex.optional && log.excludedOptional.indexOf(ex.id) !== -1;
+    const exLog = log.exercises[ex.id] || {sets:[]};
+    const chips = [];
+    for(let i = 0; i < ex.sets; i++){
+      const s = exLog.sets[i] || {reps:null, weight:null, skipped:false};
+      let cls = 'chip';
+      if(s.skipped) cls += ' skipped';
+      else if(s.reps !== null && s.reps !== undefined) cls += ' done';
+      const isOpen = State.today.openPanel && State.today.openPanel.exId === ex.id && State.today.openPanel.setIdx === i;
+      if(isOpen) cls += ' active';
+      const action = (locked || excluded) ? 'noop' : 'open-panel';
+      chips.push('<button class="' + cls + '" data-action="' + action + '" data-ex-id="' + ex.id + '" data-set-idx="' + i + '">Set ' + (i + 1) + '</button>');
+    }
+    let panelHtml = '';
+    if(!locked && !excluded && State.today.openPanel && State.today.openPanel.exId === ex.id){
+      panelHtml = UI.setPanelHTML(ex, State.today.openPanel.setIdx, log, prefs);
+    }
+    const badgeAction = locked ? 'noop' : 'toggle-optional';
+    const badge = (isAway && ex.optional)
+      ? ('<button class="badge ' + (excluded ? 'badge-excluded' : '') + '" data-action="' + badgeAction + '" data-ex-id="' + ex.id + '">' + (excluded ? 'Excluded' : 'Optional') + '</button>')
+      : '';
+    const noteHtml = ex.note ? '<p class="muted" style="margin-top:4px;">' + escapeHtml(ex.note) + '</p>' : '';
+    return '<div class="card exercise-card' + (excluded ? ' exercise-excluded' : '') + '">'
+      + '<div class="ex-top"><div class="ex-name-row"><span class="card-title">' + escapeHtml(ex.name) + '</span>'
+      + '<button class="info-btn" data-action="show-glossary" data-ex-id="' + ex.id + '">i</button>'
+      + badge
+      + '</div></div>'
+      + '<p class="muted ex-target">' + escapeHtml(ex.target) + '</p>'
+      + noteHtml
+      + '<div class="chip-row">' + chips.join('') + '</div>'
+      + panelHtml
+      + '</div>';
+  }).join('');
+};
+
+UI.finishSessionHTML = function(exercises, log){
+  if(!allSetsResolved(exercises, log)) return '';
+  return '<button class="btn btn-primary btn-block section-gap" data-action="finish-session">Finish Session</button>';
+};
+
+UI.startSessionClockIfNeeded = function(log, finished){
+  clearInterval(State.sessionClockIntervalId);
+  if(finished || !log.startedAt) return;
+  const startMs = new Date(log.startedAt).getTime();
+  State.sessionClockIntervalId = setInterval(function(){
+    const el = document.getElementById('session-clock');
+    if(!el){ clearInterval(State.sessionClockIntervalId); return; }
+    el.textContent = Utils.formatElapsed(Date.now() - startMs);
+  }, 1000);
+};
+
+UI.showGlossaryModal = function(exId){
+  const g = GLOSSARY_BY_ID[exId];
+  if(!g) return;
+  const overlay = document.createElement('div');
+  overlay.className = 'modal-overlay';
+  overlay.innerHTML = '<div class="modal-box centered"><button class="modal-close" data-action="close-modal">&times;</button>'
+    + '<div class="modal-title">' + escapeHtml(g.name) + '</div>'
+    + '<p>' + escapeHtml(g.description) + '</p></div>';
+  document.body.appendChild(overlay);
+  overlay.addEventListener('click', function(e){
+    if(e.target === overlay || e.target.dataset.action === 'close-modal') overlay.remove();
+  });
+};
+
+UI.renderNavStreak = function(){
+  const el = document.getElementById('nav-streak');
+  const streak = Utils.computeStreak();
+  el.textContent = streak > 0 ? ('🔥' + streak) : '';
+};
+
+/* ---------- Today screen event handling (delegated) ---------- */
+UI.handleToggleAway = function(){
+  const todayIso = Utils.todayISO();
+  const log = Storage.getLog(todayIso);
+  if(log && log.finishedAt) return;
+  const newAway = !State.today.isAway;
+  if(log && hasAnyLoggedSets(log)){
+    const ok = confirm('Switching session type will discard the sets you already logged today. Continue?');
+    if(!ok) return;
+  }
+  if(log){
+    const logs = Storage.getLogs();
+    delete logs[todayIso];
+    Storage.set('logs', logs);
+  }
+  State.today.isAway = newAway;
+  State.today.openPanel = null;
+  UI.renderToday();
+};
+
+UI.handleToggleOptional = function(exId){
+  const todayIso = Utils.todayISO();
+  const prefs = Storage.getPrefs();
+  let log = Storage.getLog(todayIso);
+  if(!log){
+    const wd = Utils.getWeekDay(todayIso, prefs.startDate);
+    log = UI.freshLogDraft(todayIso, true, wd, null);
+  }
+  const idx = log.excludedOptional.indexOf(exId);
+  if(idx === -1) log.excludedOptional.push(exId); else log.excludedOptional.splice(idx, 1);
+  Storage.saveLog(todayIso, log);
+  UI.renderToday();
+};
+
+UI.handleSetAction = function(exId, setIdx, skip){
+  const todayIso = Utils.todayISO();
+  const prefs = Storage.getPrefs();
+  let log = Storage.getLog(todayIso);
+  const wd = Utils.getWeekDay(todayIso, prefs.startDate);
+  const dayData = (wd && wd.week <= 8) ? Utils.getDayData(wd.week, wd.day) : null;
+  if(!log) log = UI.freshLogDraft(todayIso, State.today.isAway, wd, dayData);
+  const exMeta = findExerciseMeta(exId);
+  if(!exMeta) return;
+  let entry;
+  if(skip){
+    entry = {reps:null, weight:null, skipped:true};
+  } else {
+    const repsEl = document.getElementById('r-' + exId + '-' + setIdx);
+    const repsVal = repsEl ? repsEl.value : '';
+    if(repsVal === ''){ alert('Enter a value before marking done, or use Skip.'); return; }
+    const weightEl = exMeta.hasWeight ? document.getElementById('w-' + exId + '-' + setIdx) : null;
+    const weightVal = weightEl ? weightEl.value : '';
+    entry = {reps: Number(repsVal), weight: weightVal !== '' ? Number(weightVal) : null, skipped:false};
+  }
+  if(!log.exercises[exId]) log.exercises[exId] = {sets:[]};
+  log.exercises[exId].sets[setIdx] = entry;
+  if(!log.startedAt) log.startedAt = new Date().toISOString();
+  Storage.saveLog(todayIso, log);
+  State.today.openPanel = null;
+  if(!skip){
+    const seconds = exMeta.hasWeight ? prefs.restWeighted : prefs.restBodyweight;
+    startRestTimer(seconds, exMeta.name);
+  }
+  UI.renderToday();
+  UI.renderNavStreak();
+};
+
+UI.handleTogglePlate = function(exId, setIdx){
+  const resultEl = document.getElementById('plate-' + exId + '-' + setIdx);
+  if(!resultEl) return;
+  if(!resultEl.classList.contains('hidden')){ resultEl.classList.add('hidden'); return; }
+  const prefs = Storage.getPrefs();
+  const weightEl = document.getElementById('w-' + exId + '-' + setIdx);
+  const w = weightEl ? Number(weightEl.value) : 0;
+  resultEl.textContent = computePlates(w, Utils.weightUnitLabel(prefs));
+  resultEl.classList.remove('hidden');
+};
+
+UI.handleFinishSession = function(){
+  const todayIso = Utils.todayISO();
+  const log = Storage.getLog(todayIso);
+  if(!log) return;
+  log.finishedAt = new Date().toISOString();
+  Storage.saveLog(todayIso, log);
+  UI.renderToday();
+  UI.renderNavStreak();
+};
+
+UI.handleInlineSetStartDate = function(){
+  const el = document.getElementById('inline-start-date');
+  if(!el || !el.value) return;
+  const prefs = Storage.getPrefs();
+  prefs.startDate = el.value;
+  Storage.setPrefs(prefs);
+  UI.renderToday();
+  UI.renderNavStreak();
+};
+
+document.getElementById('screen-today').addEventListener('click', function(e){
+  const btn = e.target.closest('[data-action]');
+  if(!btn) return;
+  const action = btn.dataset.action;
+  if(action === 'noop') return;
+  const exId = btn.dataset.exId;
+  const setIdx = btn.dataset.setIdx !== undefined ? parseInt(btn.dataset.setIdx, 10) : null;
+  switch(action){
+    case 'toggle-away': UI.handleToggleAway(); break;
+    case 'open-panel':
+      if(State.today.openPanel && State.today.openPanel.exId === exId && State.today.openPanel.setIdx === setIdx){
+        State.today.openPanel = null;
+      } else {
+        State.today.openPanel = {exId: exId, setIdx: setIdx};
+      }
+      UI.renderToday();
+      break;
+    case 'toggle-optional': UI.handleToggleOptional(exId); break;
+    case 'skip-set': UI.handleSetAction(exId, setIdx, true); break;
+    case 'done-set': UI.handleSetAction(exId, setIdx, false); break;
+    case 'toggle-plate': UI.handleTogglePlate(exId, setIdx); break;
+    case 'show-glossary': UI.showGlossaryModal(exId); break;
+    case 'unlock-today': State.today.unlockedDates[Utils.todayISO()] = true; UI.renderToday(); break;
+    case 'finish-session': UI.handleFinishSession(); break;
+    case 'set-start-date-inline': UI.handleInlineSetStartDate(); break;
+    case 'dismiss-timer': dismissRestTimer(); break;
+  }
+});
+
+/* ---------- Calendar screen ---------- */
+function buildMonthGrid(year, month){
+  const firstOfMonth = new Date(year, month, 1);
+  const startWeekday = firstOfMonth.getDay();
+  const daysInMonth = new Date(year, month + 1, 0).getDate();
+  const cells = [];
+  for(let i = 0; i < startWeekday; i++) cells.push(null);
+  for(let d = 1; d <= daysInMonth; d++) cells.push(new Date(year, month, d));
+  return cells;
+}
+
+UI.weekSummaryCardHTML = function(prefs, todayIso){
+  if(!prefs.startDate) return '';
+  const wd = Utils.getWeekDay(todayIso, prefs.startDate);
+  if(!wd || wd.week > 8) return '';
+  const weekStartIso = Utils.addDaysISO(prefs.startDate, (wd.week - 1) * 7);
+  let loggedCount = 0, totalTrainingDays = 0;
+  for(let d = 1; d <= 7; d++){
+    const dayData = Utils.getDayData(wd.week, d);
+    if(dayData.rest) continue;
+    totalTrainingDays++;
+    const dateIso = Utils.addDaysISO(weekStartIso, d - 1);
+    const log = Storage.getLog(dateIso);
+    if(log && log.finishedAt) loggedCount++;
+  }
+  const pct = totalTrainingDays ? Math.round((loggedCount / totalTrainingDays) * 100) : 0;
+  return '<div class="card"><p class="card-title">Week ' + wd.week + ' — ' + loggedCount + ' of ' + totalTrainingDays + ' days logged</p>'
+    + '<div class="week-summary-bar"><div class="week-summary-fill" style="width:' + pct + '%"></div></div></div>';
+};
+
+UI.monthNavHTML = function(){
+  const monthName = new Date(State.calendar.year, State.calendar.month, 1).toLocaleDateString(undefined, {month:'long', year:'numeric'});
+  return '<div class="month-nav"><button data-action="prev-month">&lsaquo;</button><span class="month-label">' + monthName + '</span><button data-action="next-month">&rsaquo;</button></div>';
+};
+
+UI.calendarGridHTML = function(prefs, todayIso){
+  const cells = buildMonthGrid(State.calendar.year, State.calendar.month);
+  const dow = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+  let html = '<div class="cal-grid">';
+  dow.forEach(function(d){ html += '<div class="cal-dow">' + d + '</div>'; });
+  cells.forEach(function(dateObj){
+    if(!dateObj){ html += '<div class="cal-cell empty"></div>'; return; }
+    const iso = Utils.formatISO(dateObj);
+    const wd = prefs.startDate ? Utils.getWeekDay(iso, prefs.startDate) : null;
+    const log = Storage.getLog(iso);
+    let cls = 'cal-cell';
+    let clickable = false;
+    if(wd && wd.week >= 1 && wd.week <= 8){
+      const dayData = Utils.getDayData(wd.week, wd.day);
+      if(log && log.finishedAt) cls += ' done';
+      else if(log && !log.finishedAt) cls += ' partial';
+      else if(dayData.rest) cls += ' rest';
+      clickable = iso <= todayIso;
+    } else if(log){
+      cls += log.finishedAt ? ' done' : ' partial';
+      clickable = iso <= todayIso;
+    }
+    if(iso === todayIso) cls += ' today';
+    html += '<div class="' + cls + '" data-date="' + iso + '" data-clickable="' + (clickable ? '1' : '0') + '">' + dateObj.getDate() + '</div>';
+  });
+  html += '</div>';
+  return html;
+};
+
+UI.calendarLegendHTML = function(){
+  return '<div class="cal-legend">'
+    + '<span><span class="legend-dot" style="background:var(--green)"></span>Completed</span>'
+    + '<span><span class="legend-dot" style="background:var(--amber)"></span>Partial</span>'
+    + '<span><span class="legend-dot" style="background:var(--border)"></span>Rest day</span>'
+    + '<span><span class="legend-dot" style="border:2px solid var(--danger);width:4px;height:4px;"></span>Today (red outline)</span>'
+    + '</div>';
+};
+
+UI.renderCalendar = function(){
+  const container = document.getElementById('screen-calendar');
+  const prefs = Storage.getPrefs();
+  const todayIso = Utils.todayISO();
+  let html = '<h1 class="screen-title">Calendar</h1>';
+  html += UI.weekSummaryCardHTML(prefs, todayIso);
+  html += '<div class="card">';
+  html += UI.monthNavHTML();
+  html += UI.calendarGridHTML(prefs, todayIso);
+  html += UI.calendarLegendHTML();
+  html += '</div>';
+  container.innerHTML = html;
+};
+
+UI.showDayDetailModal = function(iso){
+  const log = Storage.getLog(iso);
+  const prefs = Storage.getPrefs();
+  const wd = prefs.startDate ? Utils.getWeekDay(iso, prefs.startDate) : null;
+  let bodyHtml = '';
+  if(!log){
+    const dayData = (wd && wd.week >= 1 && wd.week <= 8) ? Utils.getDayData(wd.week, wd.day) : null;
+    bodyHtml = (dayData && dayData.rest)
+      ? '<p class="muted">Rest day — nothing scheduled.</p>'
+      : '<p class="muted">No session logged for this day.</p>';
+  } else {
+    const exercises = log.isAway ? NO_EQUIP.exercises : ((wd && wd.week <= 8) ? Utils.getDayData(wd.week, wd.day).exercises : []);
+    bodyHtml += '<p class="readonly-note">' + escapeHtml(log.label || '')
+      + (log.finishedAt ? ' · Finished ' + new Date(log.finishedAt).toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'}) : ' · Not finished') + '</p>';
+    exercises.forEach(function(ex){
+      if(log.excludedOptional && log.excludedOptional.indexOf(ex.id) !== -1) return;
+      const exLog = log.exercises[ex.id];
+      if(!exLog) return;
+      bodyHtml += '<div style="margin-bottom:10px;"><p style="font-weight:600;">' + escapeHtml(ex.name) + '</p>';
+      exLog.sets.forEach(function(s, i){
+        let text;
+        if(!s || (s.reps === null && !s.skipped)) text = 'Not logged';
+        else if(s.skipped) text = 'Skipped';
+        else text = formatSetShort(ex, s, prefs);
+        bodyHtml += '<div class="day-summary-row"><span>Set ' + (i + 1) + '</span><span>' + escapeHtml(text) + '</span></div>';
+      });
+      bodyHtml += '</div>';
+    });
+  }
+  const overlay = document.createElement('div');
+  overlay.className = 'modal-overlay';
+  overlay.innerHTML = '<div class="modal-box centered"><button class="modal-close" data-action="close-modal">&times;</button>'
+    + '<div class="modal-title">' + escapeHtml(Utils.formatFriendly(iso)) + '</div>'
+    + bodyHtml + '</div>';
+  document.body.appendChild(overlay);
+  overlay.addEventListener('click', function(e){
+    if(e.target === overlay || e.target.dataset.action === 'close-modal') overlay.remove();
+  });
+};
+
+document.getElementById('screen-calendar').addEventListener('click', function(e){
+  const navBtn = e.target.closest('[data-action]');
+  if(navBtn){
+    if(navBtn.dataset.action === 'prev-month'){
+      State.calendar.month--;
+      if(State.calendar.month < 0){ State.calendar.month = 11; State.calendar.year--; }
+      UI.renderCalendar();
+      return;
+    }
+    if(navBtn.dataset.action === 'next-month'){
+      State.calendar.month++;
+      if(State.calendar.month > 11){ State.calendar.month = 0; State.calendar.year++; }
+      UI.renderCalendar();
+      return;
+    }
+  }
+  const cell = e.target.closest('.cal-cell[data-date]');
+  if(cell && cell.dataset.clickable === '1'){
+    UI.showDayDetailModal(cell.dataset.date);
+  }
+});
+
+/* ---------- Progress screen ---------- */
+// De-duplicated master exercise list (by glossary id) used for dropdowns and PRs.
+const ALL_EXERCISES_BY_ID = {};
+Object.keys(EX).forEach(function(k){
+  const meta = EX[k];
+  if(!ALL_EXERCISES_BY_ID[meta.id]){
+    const g = GLOSSARY_BY_ID[meta.id];
+    ALL_EXERCISES_BY_ID[meta.id] = {id: meta.id, name: g ? g.name : meta.name, hasWeight: meta.hasWeight, inputLabel: meta.inputLabel};
+  }
+});
+
+function computePR(exId, exMeta){
+  const logs = Storage.getLogs();
+  let best = null;
+  Object.keys(logs).sort().forEach(function(date){
+    const log = logs[date];
+    const exLog = log.exercises[exId];
+    if(!exLog) return;
+    exLog.sets.forEach(function(s){
+      if(!s || s.skipped || s.reps === null || s.reps === undefined) return;
+      const score = exMeta.hasWeight ? (s.weight || 0) * s.reps : s.reps;
+      if(best === null || score > best.score){
+        best = {score: score, reps: s.reps, weight: s.weight, date: date};
+      }
+    });
+  });
+  return best;
+}
+function formatPRValue(exMeta, best, prefs){
+  if(!best) return '—';
+  const unit = Utils.weightUnitLabel(prefs);
+  if(exMeta.hasWeight) return (best.weight || 0) + ' ' + unit + ' × ' + best.reps + ' reps';
+  if(exMeta.inputLabel === 'seconds') return best.reps + ' sec';
+  if(exMeta.inputLabel === 'metres') return best.reps + ' m';
+  return best.reps + ' reps';
+}
+
+function drawLineChart(canvas, points){
+  const ctx = canvas.getContext('2d');
+  const cssWidth = canvas.clientWidth || 340;
+  const cssHeight = 220;
+  const dpr = window.devicePixelRatio || 1;
+  canvas.width = cssWidth * dpr;
+  canvas.height = cssHeight * dpr;
+  canvas.style.height = cssHeight + 'px';
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.scale(dpr, dpr);
+  ctx.clearRect(0, 0, cssWidth, cssHeight);
+  const styles = getComputedStyle(document.documentElement);
+  const textColor = styles.getPropertyValue('--muted').trim() || '#6b7280';
+  const lineColor = styles.getPropertyValue('--text').trim() || '#111111';
+  const gridColor = styles.getPropertyValue('--border').trim() || 'rgba(0,0,0,0.08)';
+  ctx.font = '10px Inter, sans-serif';
+  if(!points.length){
+    ctx.fillStyle = textColor;
+    ctx.fillText('No data logged yet for this exercise.', 12, cssHeight / 2);
+    return;
+  }
+  const padL = 36, padR = 12, padT = 16, padB = 24;
+  const plotW = cssWidth - padL - padR, plotH = cssHeight - padT - padB;
+  const values = points.map(function(p){ return p.value; });
+  let minV = Math.min.apply(null, values), maxV = Math.max.apply(null, values);
+  if(minV === maxV){ minV -= 1; maxV += 1; }
+  const rangePad = (maxV - minV) * 0.15;
+  minV -= rangePad; maxV += rangePad;
+  function xFor(i){ return padL + (points.length === 1 ? plotW / 2 : (i / (points.length - 1)) * plotW); }
+  function yFor(v){ return padT + plotH - ((v - minV) / (maxV - minV)) * plotH; }
+
+  ctx.strokeStyle = gridColor;
+  ctx.fillStyle = textColor;
+  for(let i = 0; i <= 3; i++){
+    const v = minV + (maxV - minV) * (i / 3);
+    const y = yFor(v);
+    ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(cssWidth - padR, y); ctx.stroke();
+    ctx.fillText(String(Math.round(v * 10) / 10), 2, y + 3);
+  }
+  ctx.strokeStyle = lineColor;
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  points.forEach(function(p, i){
+    const x = xFor(i), y = yFor(p.value);
+    if(i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+  });
+  ctx.stroke();
+  ctx.fillStyle = lineColor;
+  points.forEach(function(p, i){
+    const x = xFor(i), y = yFor(p.value);
+    ctx.beginPath(); ctx.arc(x, y, 3, 0, Math.PI * 2); ctx.fill();
+  });
+  ctx.fillStyle = textColor;
+  ctx.fillText(points[0].date.slice(5), padL, cssHeight - 6);
+  ctx.fillText(points[points.length - 1].date.slice(5), cssWidth - padR - 30, cssHeight - 6);
+}
+
+UI.progressChartTabHTML = function(kind){
+  const list = Object.values(ALL_EXERCISES_BY_ID)
+    .filter(function(e){ return e.hasWeight === (kind === 'lifts'); })
+    .sort(function(a, b){ return a.name.localeCompare(b.name); });
+  const selectedKey = kind === 'lifts' ? 'selectedLift' : 'selectedBodyweight';
+  if((!State.progress[selectedKey] || !list.some(function(e){return e.id===State.progress[selectedKey];})) && list.length){
+    State.progress[selectedKey] = list[0].id;
+  }
+  let html = '<select id="progress-select">';
+  list.forEach(function(e){
+    html += '<option value="' + e.id + '"' + (e.id === State.progress[selectedKey] ? ' selected' : '') + '>' + escapeHtml(e.name) + '</option>';
+  });
+  html += '</select><canvas id="progress-canvas"></canvas>';
+  return html;
+};
+
+UI.renderChartCanvas = function(){
+  const kind = State.progress.subtab;
+  const selectedKey = kind === 'lifts' ? 'selectedLift' : 'selectedBodyweight';
+  const exId = State.progress[selectedKey];
+  const canvas = document.getElementById('progress-canvas');
+  if(!exId || !canvas) return;
+  const exMeta = ALL_EXERCISES_BY_ID[exId];
+  const logs = Storage.getLogs();
+  const points = [];
+  Object.keys(logs).sort().forEach(function(date){
+    const log = logs[date];
+    const exLog = log.exercises[exId];
+    if(!exLog) return;
+    let best = null;
+    exLog.sets.forEach(function(s){
+      if(!s || s.skipped || s.reps === null || s.reps === undefined) return;
+      const val = exMeta.hasWeight ? (s.weight || 0) : s.reps;
+      if(best === null || val > best) best = val;
+    });
+    if(best !== null) points.push({date: date, value: best});
+  });
+  drawLineChart(canvas, points);
+};
+
+UI.progressPRsHTML = function(prefs){
+  const all = Object.values(ALL_EXERCISES_BY_ID).sort(function(a, b){ return a.name.localeCompare(b.name); });
+  let html = '<div class="card">';
+  all.forEach(function(exMeta){
+    const best = computePR(exMeta.id, exMeta);
+    html += '<div class="pr-row"><div><div class="pr-name">' + escapeHtml(exMeta.name) + '</div>'
+      + (best ? '<div class="pr-date">' + escapeHtml(Utils.formatFriendly(best.date)) + '</div>' : '<div class="pr-date">No data yet</div>')
+      + '</div><div class="pr-value">' + escapeHtml(formatPRValue(exMeta, best, prefs)) + '</div></div>';
+  });
+  html += '</div>';
+  return html;
+};
+
+UI.renderProgress = function(){
+  const container = document.getElementById('screen-progress');
+  const prefs = Storage.getPrefs();
+  let html = '<h1 class="screen-title">Progress</h1>';
+  html += '<div class="subtabs">'
+    + '<button class="subtab-btn' + (State.progress.subtab === 'lifts' ? ' active' : '') + '" data-action="progress-tab" data-tab="lifts">Lifts</button>'
+    + '<button class="subtab-btn' + (State.progress.subtab === 'bodyweight' ? ' active' : '') + '" data-action="progress-tab" data-tab="bodyweight">Bodyweight</button>'
+    + '<button class="subtab-btn' + (State.progress.subtab === 'prs' ? ' active' : '') + '" data-action="progress-tab" data-tab="prs">PRs</button>'
+    + '</div>';
+  if(State.progress.subtab === 'prs'){
+    html += UI.progressPRsHTML(prefs);
+  } else {
+    html += UI.progressChartTabHTML(State.progress.subtab);
+  }
+  container.innerHTML = html;
+  if(State.progress.subtab !== 'prs') UI.renderChartCanvas();
+};
+
+document.getElementById('screen-progress').addEventListener('click', function(e){
+  const btn = e.target.closest('[data-action="progress-tab"]');
+  if(btn){ State.progress.subtab = btn.dataset.tab; UI.renderProgress(); }
+});
+document.getElementById('screen-progress').addEventListener('change', function(e){
+  if(e.target.id === 'progress-select'){
+    const kind = State.progress.subtab;
+    if(kind === 'lifts') State.progress.selectedLift = e.target.value;
+    else State.progress.selectedBodyweight = e.target.value;
+    UI.renderChartCanvas();
+  }
+});
+
+/* ---------- Settings screen ---------- */
+UI.renderGlossaryList = function(query){
+  const listEl = document.getElementById('glossary-list');
+  if(!listEl) return;
+  const q = query.trim().toLowerCase();
+  const items = GLOSSARY.filter(function(g){
+    return !q || g.name.toLowerCase().indexOf(q) !== -1 || g.description.toLowerCase().indexOf(q) !== -1;
+  });
+  listEl.innerHTML = items.map(function(g){
+    return '<div class="glossary-entry"><div class="glossary-name">' + escapeHtml(g.name) + '</div><p class="muted">' + escapeHtml(g.description) + '</p></div>';
+  }).join('') || '<p class="muted">No matching exercises.</p>';
+};
+
+UI.renderSettings = function(){
+  const container = document.getElementById('screen-settings');
+  const prefs = Storage.getPrefs();
+  const currentTheme = prefs.theme || ((window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light');
+  let html = '<h1 class="screen-title">Settings</h1>';
+  html += '<div class="card">';
+  html += '<div class="settings-row"><label for="start-date-input">Start date (Week 1 Day 1)</label>'
+    + '<input type="date" id="start-date-input" value="' + (prefs.startDate || '') + '"></div>';
+  html += '<div class="settings-row"><label>Weight unit</label><div class="seg" id="unit-seg">'
+    + '<button data-unit="lb" class="' + (prefs.unit === 'lb' ? 'active' : '') + '">lb</button>'
+    + '<button data-unit="kg" class="' + (prefs.unit === 'kg' ? 'active' : '') + '">kg</button>'
+    + '</div></div>';
+  html += '<div class="settings-row"><label>Theme</label><div class="seg" id="theme-seg">'
+    + '<button data-theme-choice="light" class="' + (currentTheme === 'light' ? 'active' : '') + '">Light</button>'
+    + '<button data-theme-choice="dark" class="' + (currentTheme === 'dark' ? 'active' : '') + '">Dark</button>'
+    + '</div></div>';
+  html += '<div class="settings-row"><label for="rest-weighted-input">Rest timer — weighted (sec)</label>'
+    + '<input type="number" id="rest-weighted-input" value="' + prefs.restWeighted + '" style="width:70px;text-align:right;padding:8px;border-radius:8px;border:1px solid var(--border);background:var(--bg);color:var(--text);"></div>';
+  html += '<div class="settings-row"><label for="rest-bodyweight-input">Rest timer — bodyweight (sec)</label>'
+    + '<input type="number" id="rest-bodyweight-input" value="' + prefs.restBodyweight + '" style="width:70px;text-align:right;padding:8px;border-radius:8px;border:1px solid var(--border);background:var(--bg);color:var(--text);"></div>';
+  html += '<div class="settings-row"><label>Plate calculator</label><div class="seg" id="plate-seg">'
+    + '<button data-plate-choice="off" class="' + (!prefs.plateCalcEnabled ? 'active' : '') + '">Off</button>'
+    + '<button data-plate-choice="on" class="' + (prefs.plateCalcEnabled ? 'active' : '') + '">On</button>'
+    + '</div></div>';
+  html += '</div>';
+
+  html += '<div class="card">'
+    + '<p class="card-title">Data</p>'
+    + '<p class="muted" style="margin:6px 0 12px;">Export a backup before clearing. Clearing removes everything permanently.</p>'
+    + '<button class="btn btn-block" data-action="export-data" style="margin-bottom:8px;">Export data (.json)</button>'
+    + '<button class="btn btn-danger btn-block" data-action="clear-data">Clear all data</button>'
+    + '</div>';
+
+  html += '<div class="card">'
+    + '<p class="card-title">Exercise glossary</p>'
+    + '<input type="text" id="glossary-search" class="glossary-search" placeholder="Search exercises…" style="width:100%;padding:10px;border-radius:8px;border:1px solid var(--border);background:var(--bg);color:var(--text);margin-top:8px;">'
+    + '<div id="glossary-list"></div>'
+    + '</div>';
+
+  container.innerHTML = html;
+  UI.renderGlossaryList('');
+};
+
+UI.handleExportData = function(){
+  const data = Storage.exportAll();
+  const blob = new Blob([JSON.stringify(data, null, 2)], {type: 'application/json'});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'workout-tracker-backup-' + Utils.todayISO() + '.json';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+};
+
+UI.handleClearData = function(){
+  const ok = confirm('This will permanently delete all your logged sessions and preferences. Are you sure?');
+  if(!ok) return;
+  Storage.clear();
+  State.today = {isAway: false, openPanel: null, unlockedDates: {}};
+  State.progress = {subtab: 'lifts', selectedLift: null, selectedBodyweight: null};
+  applyTheme();
+  UI.renderAll();
+};
+
+document.getElementById('screen-settings').addEventListener('click', function(e){
+  const unitBtn = e.target.closest('#unit-seg button');
+  if(unitBtn){
+    const prefs = Storage.getPrefs();
+    prefs.unit = unitBtn.dataset.unit;
+    Storage.setPrefs(prefs);
+    UI.renderSettings();
+    if(State.screen === 'today') UI.renderToday();
+    return;
+  }
+  const themeBtn = e.target.closest('#theme-seg button');
+  if(themeBtn){
+    const prefs = Storage.getPrefs();
+    prefs.theme = themeBtn.dataset.themeChoice;
+    Storage.setPrefs(prefs);
+    applyTheme();
+    UI.renderSettings();
+    return;
+  }
+  const plateBtn = e.target.closest('#plate-seg button');
+  if(plateBtn){
+    const prefs = Storage.getPrefs();
+    prefs.plateCalcEnabled = plateBtn.dataset.plateChoice === 'on';
+    Storage.setPrefs(prefs);
+    UI.renderSettings();
+    return;
+  }
+  const actionBtn = e.target.closest('[data-action]');
+  if(actionBtn){
+    if(actionBtn.dataset.action === 'export-data') UI.handleExportData();
+    if(actionBtn.dataset.action === 'clear-data') UI.handleClearData();
+  }
+});
+document.getElementById('screen-settings').addEventListener('change', function(e){
+  if(e.target.id === 'start-date-input'){
+    const prefs = Storage.getPrefs();
+    if(prefs.startDate && !confirm('Changing the start date will shift which week/day is shown for every past and future session. Continue?')){
+      e.target.value = prefs.startDate || '';
+      return;
+    }
+    prefs.startDate = e.target.value;
+    Storage.setPrefs(prefs);
+    UI.renderNavStreak();
+    if(State.screen === 'today') UI.renderToday();
+  }
+  if(e.target.id === 'rest-weighted-input'){
+    const prefs = Storage.getPrefs();
+    prefs.restWeighted = Math.max(1, Number(e.target.value) || 90);
+    Storage.setPrefs(prefs);
+  }
+  if(e.target.id === 'rest-bodyweight-input'){
+    const prefs = Storage.getPrefs();
+    prefs.restBodyweight = Math.max(1, Number(e.target.value) || 60);
+    Storage.setPrefs(prefs);
+  }
+});
+document.getElementById('screen-settings').addEventListener('input', function(e){
+  if(e.target.id === 'glossary-search') UI.renderGlossaryList(e.target.value);
+});
+
+/* =====================================================================
+   NAVIGATION + BOOTSTRAP
+===================================================================== */
+UI.switchScreen = function(screen){
+  State.screen = screen;
+  document.querySelectorAll('.nav-btn').forEach(function(btn){
+    btn.classList.toggle('active', btn.dataset.screen === screen);
+  });
+  document.querySelectorAll('.screen').forEach(function(sec){ sec.classList.add('hidden'); });
+  document.getElementById('screen-' + screen).classList.remove('hidden');
+  if(screen === 'today') UI.renderToday();
+  else if(screen === 'calendar') UI.renderCalendar();
+  else if(screen === 'progress') UI.renderProgress();
+  else if(screen === 'settings') UI.renderSettings();
+  UI.renderNavStreak();
+};
+
+UI.renderAll = function(){
+  UI.renderToday();
+  UI.renderCalendar();
+  UI.renderProgress();
+  UI.renderSettings();
+  UI.renderNavStreak();
+};
+
+document.getElementById('bottom-nav').addEventListener('click', function(e){
+  const btn = e.target.closest('.nav-btn');
+  if(!btn) return;
+  UI.switchScreen(btn.dataset.screen);
+});
+
+(function init(){
+  applyTheme();
+  UI.renderToday();
+  UI.renderNavStreak();
+})();
+
+</script>
+</body>
+</html>
