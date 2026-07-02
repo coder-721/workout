@@ -91,6 +91,7 @@ button{font-family:inherit;}
   background:#fff;transition:transform 150ms ease;
 }
 .switch.on .knob{transform:translateX(16px);}
+.switch.disabled{opacity:0.4;cursor:not-allowed;}
 .week-note{
   background:var(--card);border-left:3px solid var(--amber);border-radius:8px;
   padding:8px 12px;font-size:11px;color:var(--muted);margin-bottom:12px;white-space:pre-line;
@@ -103,8 +104,20 @@ button{font-family:inherit;}
 .session-meta{display:flex;gap:12px;font-size:11px;color:var(--muted);margin-bottom:12px;}
 
 /* ============================== EXERCISE CARD ============================== */
+#exercise-list{position:relative;}
 .exercise-card .ex-top{display:flex;justify-content:space-between;align-items:flex-start;gap:8px;}
 .ex-name-row{display:flex;align-items:center;gap:6px;flex-wrap:wrap;}
+.drag-handle{
+  width:28px;height:28px;flex-shrink:0;display:grid;
+  grid-template-columns:repeat(2,4px);grid-template-rows:repeat(3,4px);
+  gap:3px;align-content:center;justify-content:center;justify-items:center;
+  background:none;border:none;cursor:grab;touch-action:none;padding:0;
+}
+.drag-handle:active{cursor:grabbing;}
+.drag-handle .dot{width:4px;height:4px;border-radius:50%;background:var(--muted);}
+.exercise-card.dragging{opacity:0.95;box-shadow:0 4px 14px rgba(0,0,0,0.25);}
+.drag-placeholder{border:2px dashed var(--border);border-radius:12px;margin-bottom:8px;}
+.last-time-inline{margin-top:4px;}
 .info-btn{
   width:18px;height:18px;border-radius:50%;border:1px solid var(--muted);background:none;
   color:var(--muted);font-size:11px;display:flex;align-items:center;justify-content:center;
@@ -542,6 +555,13 @@ const Storage = {
   setPrefs(p){ this.set('prefs', p); },
   getLogs(){ return this.get('logs', {}); },
   getLog(dateISO){ const logs = this.getLogs(); return logs[dateISO] || null; },
+  // Per-day-label custom exercise ordering (e.g. "Upper A" -> [id, id, ...]), set via drag-to-reorder.
+  getExerciseOrders(){ return this.get('exerciseOrder', {}); },
+  setExerciseOrder(dayKey, ids){
+    const orders = this.getExerciseOrders();
+    orders[dayKey] = ids;
+    this.set('exerciseOrder', orders);
+  },
   // Historical (finished) logs are never silently overwritten — callers must
   // explicitly unlock a day (UI "Edit" button) before saving over it again.
   saveLog(dateISO, entry){
@@ -553,7 +573,8 @@ const Storage = {
     return {
       exportedAt: new Date().toISOString(),
       prefs: this.getPrefs(),
-      logs: this.getLogs()
+      logs: this.getLogs(),
+      exerciseOrder: this.getExerciseOrders()
     };
   }
 };
@@ -754,11 +775,21 @@ function currentSessionExercises(){
 function findExerciseMeta(exId){
   return currentSessionExercises().find(function(e){ return e.id === exId; });
 }
-function hasAnyLoggedSets(log){
-  if(!log) return false;
-  return Object.keys(log.exercises).some(function(id){
-    return log.exercises[id].sets.some(function(s){ return s && (s.skipped || (s.reps !== null && s.reps !== undefined)); });
+// Custom drag-to-reorder is keyed per day-label ("Upper A", "Lower B", ... or "away").
+function currentDayKey(isAway, dayData){
+  return isAway ? 'away' : dayData.label;
+}
+function applyCustomOrder(dayKey, exercises){
+  const order = Storage.getExerciseOrders()[dayKey];
+  if(!order || !order.length) return exercises;
+  const byId = {};
+  exercises.forEach(function(ex){ byId[ex.id] = ex; });
+  const ordered = [];
+  order.forEach(function(id){
+    if(byId[id]){ ordered.push(byId[id]); delete byId[id]; }
   });
+  exercises.forEach(function(ex){ if(byId[ex.id]) ordered.push(ex); });
+  return ordered;
 }
 function allSetsResolved(exercises, log){
   return exercises.every(function(ex){
@@ -852,7 +883,8 @@ UI.renderToday = function(){
   let log = Storage.getLog(todayIso);
   const isAway = log ? !!log.isAway : State.today.isAway;
   State.today.isAway = isAway;
-  const exercises = isAway ? NO_EQUIP.exercises : dayData.exercises;
+  const dayKey = currentDayKey(isAway, dayData);
+  const exercises = applyCustomOrder(dayKey, isAway ? NO_EQUIP.exercises : dayData.exercises);
   const isRest = dayData.rest && !isAway;
   if(!log) log = UI.freshLogDraft(todayIso, isAway, wd, dayData);
   const finished = !!log.finishedAt;
@@ -867,7 +899,7 @@ UI.renderToday = function(){
   if(isRest){
     html += '<div class="card"><p class="card-title">Rest day</p><p class="muted">No scheduled training today. Toggle "Away day?" above if you want to log a no-equipment session anyway.</p></div>';
   } else {
-    html += UI.exerciseListHTML(exercises, log, locked, isAway, prefs);
+    html += '<div id="exercise-list" data-day-key="' + escapeHtml(dayKey) + '">' + UI.exerciseListHTML(exercises, log, locked, isAway, prefs) + '</div>';
     if(!locked) html += UI.finishSessionHTML(exercises, log);
   }
   container.innerHTML = html;
@@ -892,10 +924,15 @@ UI.todayHeaderHTML = function(wd, dayData, isAway, log, finished){
     meta += '<span>Finished ' + new Date(log.finishedAt).toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'})
       + ' <button class="btn btn-sm btn-ghost" data-action="unlock-today">Edit</button></span>';
   }
+  // Once a session has actually started (or finished), the away-day mode can't be switched —
+  // swapping session type mid-session would orphan whatever was already logged.
+  const toggleLocked = !!(log.startedAt || finished);
+  const switchAction = toggleLocked ? 'noop' : 'toggle-away';
+  const switchCls = 'switch' + (isAway ? ' on' : '') + (toggleLocked ? ' disabled' : '');
   return '<div class="today-header">'
     + '<div class="header-row">'
     + '<div><div class="week-label">Week ' + wd.week + ' of 8</div><div class="day-label">' + escapeHtml(label) + '</div></div>'
-    + '<div class="away-toggle"><span>Away day?</span><button class="switch ' + (isAway ? 'on' : '') + '" data-action="toggle-away"><span class="knob"></span></button></div>'
+    + '<div class="away-toggle"><span>Away day?</span><button class="' + switchCls + '" data-action="' + switchAction + '"><span class="knob"></span></button></div>'
     + '</div>'
     + (meta ? '<div class="session-meta">' + meta + '</div>' : '')
     + '</div>';
@@ -951,6 +988,7 @@ UI.setPanelHTML = function(ex, setIdx, log, prefs){
 };
 
 UI.exerciseListHTML = function(exercises, log, locked, isAway, prefs){
+  const todayIso = Utils.todayISO();
   return exercises.map(function(ex){
     const excluded = isAway && ex.optional && log.excludedOptional.indexOf(ex.id) !== -1;
     const exLog = log.exercises[ex.id] || {sets:[]};
@@ -958,11 +996,13 @@ UI.exerciseListHTML = function(exercises, log, locked, isAway, prefs){
     for(let i = 0; i < ex.sets; i++){
       const s = exLog.sets[i] || {reps:null, weight:null, skipped:false};
       let cls = 'chip';
+      const isLogged = !!(s.skipped || (s.reps !== null && s.reps !== undefined));
       if(s.skipped) cls += ' skipped';
       else if(s.reps !== null && s.reps !== undefined) cls += ' done';
       const isOpen = State.today.openPanel && State.today.openPanel.exId === ex.id && State.today.openPanel.setIdx === i;
       if(isOpen) cls += ' active';
-      const action = (locked || excluded) ? 'noop' : 'open-panel';
+      // Once a set is logged (done or skipped), it's locked in — tapping it again does nothing.
+      const action = (locked || excluded || isLogged) ? 'noop' : 'open-panel';
       chips.push('<button class="' + cls + '" data-action="' + action + '" data-ex-id="' + ex.id + '" data-set-idx="' + i + '">Set ' + (i + 1) + '</button>');
     }
     let panelHtml = '';
@@ -974,13 +1014,23 @@ UI.exerciseListHTML = function(exercises, log, locked, isAway, prefs){
       ? ('<button class="badge ' + (excluded ? 'badge-excluded' : '') + '" data-action="' + badgeAction + '" data-ex-id="' + ex.id + '">' + (excluded ? 'Excluded' : 'Optional') + '</button>')
       : '';
     const noteHtml = ex.note ? '<p class="muted" style="margin-top:4px;">' + escapeHtml(ex.note) + '</p>' : '';
-    return '<div class="card exercise-card' + (excluded ? ' exercise-excluded' : '') + '">'
+    // Surface what was logged for this exercise last time it came up, right on the card —
+    // not just tucked inside the set panel — so it's visible the moment a new day opens.
+    const last = getLastTime(ex.id, todayIso);
+    const lastTimeHtml = last
+      ? '<p class="muted last-time-inline">Last time (' + escapeHtml(Utils.formatFriendly(last.date)) + '): ' + escapeHtml(formatSetShort(ex, last.set, prefs)) + '</p>'
+      : '';
+    const dragHandle = '<button class="drag-handle" data-action="noop" aria-label="Drag to reorder"><span class="dot"></span><span class="dot"></span><span class="dot"></span><span class="dot"></span><span class="dot"></span><span class="dot"></span></button>';
+    return '<div class="card exercise-card' + (excluded ? ' exercise-excluded' : '') + '" data-ex-id="' + ex.id + '">'
       + '<div class="ex-top"><div class="ex-name-row"><span class="card-title">' + escapeHtml(ex.name) + '</span>'
       + '<button class="info-btn" data-action="show-glossary" data-ex-id="' + ex.id + '">i</button>'
       + badge
-      + '</div></div>'
+      + '</div>'
+      + dragHandle
+      + '</div>'
       + '<p class="muted ex-target">' + escapeHtml(ex.target) + '</p>'
       + noteHtml
+      + lastTimeHtml
       + '<div class="chip-row">' + chips.join('') + '</div>'
       + panelHtml
       + '</div>';
@@ -1027,18 +1077,10 @@ UI.renderNavStreak = function(){
 UI.handleToggleAway = function(){
   const todayIso = Utils.todayISO();
   const log = Storage.getLog(todayIso);
-  if(log && log.finishedAt) return;
-  const newAway = !State.today.isAway;
-  if(log && hasAnyLoggedSets(log)){
-    const ok = confirm('Switching session type will discard the sets you already logged today. Continue?');
-    if(!ok) return;
-  }
-  if(log){
-    const logs = Storage.getLogs();
-    delete logs[todayIso];
-    Storage.set('logs', logs);
-  }
-  State.today.isAway = newAway;
+  // Guarded in the UI too (the switch renders as disabled/noop once started), this is
+  // just a defensive backstop: a session that's begun or finished can't change type.
+  if(log && (log.startedAt || log.finishedAt)) return;
+  State.today.isAway = !State.today.isAway;
   State.today.openPanel = null;
   UI.renderToday();
 };
@@ -1121,6 +1163,81 @@ UI.handleInlineSetStartDate = function(){
   UI.renderNavStreak();
 };
 
+/* ---------- Drag-to-reorder exercises within a day ----------
+   Uses Pointer Events (works for mouse + touch alike, no library). The dragged
+   card is detached (position:absolute) and a placeholder holds its spot in the
+   flow; siblings never move, so there's no visual jump to compensate for. */
+let dragState = null;
+
+function dragStart(e, handle){
+  const card = handle.closest('.exercise-card');
+  const list = document.getElementById('exercise-list');
+  if(!card || !list) return;
+  e.preventDefault();
+  State.today.openPanel = null;
+  const listRect = list.getBoundingClientRect();
+  const cardRect = card.getBoundingClientRect();
+  const placeholder = document.createElement('div');
+  placeholder.className = 'drag-placeholder';
+  placeholder.style.height = cardRect.height + 'px';
+  card.parentNode.insertBefore(placeholder, card);
+  card.classList.add('dragging');
+  card.style.position = 'absolute';
+  card.style.left = '0';
+  card.style.right = '0';
+  card.style.width = cardRect.width + 'px';
+  card.style.top = (cardRect.top - listRect.top) + 'px';
+  dragState = {
+    card: card,
+    list: list,
+    placeholder: placeholder,
+    grabOffsetY: e.clientY - cardRect.top,
+    pointerId: e.pointerId
+  };
+  try{ card.setPointerCapture(e.pointerId); }catch(err){ /* not supported on this target, ignore */ }
+  document.addEventListener('pointermove', dragMove);
+  document.addEventListener('pointerup', dragEnd);
+}
+
+function dragMove(e){
+  if(!dragState) return;
+  const listRect = dragState.list.getBoundingClientRect();
+  dragState.card.style.top = (e.clientY - dragState.grabOffsetY - listRect.top) + 'px';
+  const cardCenter = e.clientY - dragState.grabOffsetY + (dragState.card.offsetHeight / 2);
+  const siblings = Array.from(dragState.list.children).filter(function(c){
+    return c !== dragState.card && c !== dragState.placeholder;
+  });
+  let placed = false;
+  for(let i = 0; i < siblings.length; i++){
+    const rect = siblings[i].getBoundingClientRect();
+    if(cardCenter < rect.top + rect.height / 2){
+      dragState.list.insertBefore(dragState.placeholder, siblings[i]);
+      placed = true;
+      break;
+    }
+  }
+  if(!placed) dragState.list.appendChild(dragState.placeholder);
+}
+
+function dragEnd(){
+  if(!dragState) return;
+  const dayKey = dragState.list.dataset.dayKey;
+  const order = Array.from(dragState.list.children)
+    .filter(function(c){ return c !== dragState.card; })
+    .map(function(c){ return c === dragState.placeholder ? dragState.card.dataset.exId : c.dataset.exId; });
+  Storage.setExerciseOrder(dayKey, order);
+  document.removeEventListener('pointermove', dragMove);
+  document.removeEventListener('pointerup', dragEnd);
+  dragState = null;
+  UI.renderToday();
+}
+
+document.getElementById('screen-today').addEventListener('pointerdown', function(e){
+  const handle = e.target.closest('.drag-handle');
+  if(!handle) return;
+  dragStart(e, handle);
+});
+
 document.getElementById('screen-today').addEventListener('click', function(e){
   const btn = e.target.closest('[data-action]');
   if(!btn) return;
@@ -1196,19 +1313,17 @@ UI.calendarGridHTML = function(prefs, todayIso){
     const wd = prefs.startDate ? Utils.getWeekDay(iso, prefs.startDate) : null;
     const log = Storage.getLog(iso);
     let cls = 'cal-cell';
-    let clickable = false;
     if(wd && wd.week >= 1 && wd.week <= 8){
       const dayData = Utils.getDayData(wd.week, wd.day);
       if(log && log.finishedAt) cls += ' done';
       else if(log && !log.finishedAt) cls += ' partial';
       else if(dayData.rest) cls += ' rest';
-      clickable = iso <= todayIso;
     } else if(log){
       cls += log.finishedAt ? ' done' : ' partial';
-      clickable = iso <= todayIso;
     }
     if(iso === todayIso) cls += ' today';
-    html += '<div class="' + cls + '" data-date="' + iso + '" data-clickable="' + (clickable ? '1' : '0') + '">' + dateObj.getDate() + '</div>';
+    // Any day is tappable — past, today, or future — to view (never log/complete) what's scheduled.
+    html += '<div class="' + cls + '" data-date="' + iso + '">' + dateObj.getDate() + '</div>';
   });
   html += '</div>';
   return html;
@@ -1240,15 +1355,14 @@ UI.renderCalendar = function(){
 UI.showDayDetailModal = function(iso){
   const log = Storage.getLog(iso);
   const prefs = Storage.getPrefs();
+  const todayIso = Utils.todayISO();
   const wd = prefs.startDate ? Utils.getWeekDay(iso, prefs.startDate) : null;
   let bodyHtml = '';
-  if(!log){
-    const dayData = (wd && wd.week >= 1 && wd.week <= 8) ? Utils.getDayData(wd.week, wd.day) : null;
-    bodyHtml = (dayData && dayData.rest)
-      ? '<p class="muted">Rest day — nothing scheduled.</p>'
-      : '<p class="muted">No session logged for this day.</p>';
-  } else {
-    const exercises = log.isAway ? NO_EQUIP.exercises : ((wd && wd.week <= 8) ? Utils.getDayData(wd.week, wd.day).exercises : []);
+  let titleSuffix = '';
+  if(log){
+    // Already logged (or in-progress) — show the read-only summary of what was actually recorded.
+    const dayKey = currentDayKey(log.isAway, (wd && wd.week <= 8) ? Utils.getDayData(wd.week, wd.day) : null);
+    const exercises = applyCustomOrder(dayKey, log.isAway ? NO_EQUIP.exercises : ((wd && wd.week <= 8) ? Utils.getDayData(wd.week, wd.day).exercises : []));
     bodyHtml += '<p class="readonly-note">' + escapeHtml(log.label || '')
       + (log.finishedAt ? ' · Finished ' + new Date(log.finishedAt).toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'}) : ' · Not finished') + '</p>';
     exercises.forEach(function(ex){
@@ -1265,11 +1379,26 @@ UI.showDayDetailModal = function(iso){
       });
       bodyHtml += '</div>';
     });
+  } else if(wd && wd.week >= 1 && wd.week <= 8){
+    // Nothing logged (past, today, or future) — show a view-only preview of what's scheduled.
+    const dayData = Utils.getDayData(wd.week, wd.day);
+    titleSuffix = ' — Week ' + wd.week + ' · ' + dayData.label;
+    if(dayData.rest){
+      bodyHtml = '<p class="muted">Rest day — nothing scheduled.</p>';
+    } else {
+      const exercises = applyCustomOrder(dayData.label, dayData.exercises);
+      bodyHtml += '<p class="readonly-note">Scheduled session' + (iso > todayIso ? ' (upcoming)' : '') + ' — nothing logged.</p>';
+      exercises.forEach(function(ex){
+        bodyHtml += '<div class="day-summary-row"><span>' + escapeHtml(ex.name) + '</span><span class="muted">' + escapeHtml(ex.target) + ' · ' + ex.sets + ' sets</span></div>';
+      });
+    }
+  } else {
+    bodyHtml = '<p class="muted">No session scheduled for this day.</p>';
   }
   const overlay = document.createElement('div');
   overlay.className = 'modal-overlay';
   overlay.innerHTML = '<div class="modal-box centered"><button class="modal-close" data-action="close-modal">&times;</button>'
-    + '<div class="modal-title">' + escapeHtml(Utils.formatFriendly(iso)) + '</div>'
+    + '<div class="modal-title">' + escapeHtml(Utils.formatFriendly(iso)) + escapeHtml(titleSuffix) + '</div>'
     + bodyHtml + '</div>';
   document.body.appendChild(overlay);
   overlay.addEventListener('click', function(e){
@@ -1294,7 +1423,7 @@ document.getElementById('screen-calendar').addEventListener('click', function(e)
     }
   }
   const cell = e.target.closest('.cal-cell[data-date]');
-  if(cell && cell.dataset.clickable === '1'){
+  if(cell){
     UI.showDayDetailModal(cell.dataset.date);
   }
 });
@@ -1518,8 +1647,10 @@ UI.renderSettings = function(){
 
   html += '<div class="card">'
     + '<p class="card-title">Data</p>'
-    + '<p class="muted" style="margin:6px 0 12px;">Export a backup before clearing. Clearing removes everything permanently.</p>'
+    + '<p class="muted" style="margin:6px 0 12px;">Export a backup before clearing, or after a site update, import a backup to pick up right where you left off.</p>'
     + '<button class="btn btn-block" data-action="export-data" style="margin-bottom:8px;">Export data (.json)</button>'
+    + '<button class="btn btn-block" data-action="import-data" style="margin-bottom:8px;">Import data (.json)</button>'
+    + '<input type="file" id="import-file-input" accept="application/json,.json" class="hidden">'
     + '<button class="btn btn-danger btn-block" data-action="clear-data">Clear all data</button>'
     + '</div>';
 
@@ -1556,6 +1687,37 @@ UI.handleClearData = function(){
   UI.renderAll();
 };
 
+// Restores a previously exported backup (see Storage.exportAll) so re-visiting the
+// site after an update — or on a new device/browser — picks up right where it left off.
+UI.handleImportFile = function(file){
+  if(!file) return;
+  const reader = new FileReader();
+  reader.onload = function(){
+    let data;
+    try{
+      data = JSON.parse(reader.result);
+    }catch(err){
+      alert('That file is not valid JSON.');
+      return;
+    }
+    if(!data || typeof data !== 'object' || (!data.logs && !data.prefs)){
+      alert('That file does not look like a Workout Tracker backup.');
+      return;
+    }
+    const ok = confirm('Importing will replace all current sessions and preferences on this device. Continue?');
+    if(!ok) return;
+    Storage.set('prefs', Object.assign({}, DEFAULT_PREFS, data.prefs || {}));
+    Storage.set('logs', data.logs || {});
+    Storage.set('exerciseOrder', data.exerciseOrder || {});
+    State.today = {isAway: false, openPanel: null, unlockedDates: {}};
+    State.progress = {subtab: 'lifts', selectedLift: null, selectedBodyweight: null};
+    applyTheme();
+    UI.renderAll();
+    alert('Backup imported successfully.');
+  };
+  reader.readAsText(file);
+};
+
 document.getElementById('screen-settings').addEventListener('click', function(e){
   const unitBtn = e.target.closest('#unit-seg button');
   if(unitBtn){
@@ -1586,10 +1748,16 @@ document.getElementById('screen-settings').addEventListener('click', function(e)
   const actionBtn = e.target.closest('[data-action]');
   if(actionBtn){
     if(actionBtn.dataset.action === 'export-data') UI.handleExportData();
+    if(actionBtn.dataset.action === 'import-data') document.getElementById('import-file-input').click();
     if(actionBtn.dataset.action === 'clear-data') UI.handleClearData();
   }
 });
 document.getElementById('screen-settings').addEventListener('change', function(e){
+  if(e.target.id === 'import-file-input' && e.target.files && e.target.files[0]){
+    UI.handleImportFile(e.target.files[0]);
+    e.target.value = '';
+    return;
+  }
   if(e.target.id === 'start-date-input'){
     const prefs = Storage.getPrefs();
     if(prefs.startDate && !confirm('Changing the start date will shift which week/day is shown for every past and future session. Continue?')){
