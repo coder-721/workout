@@ -258,265 +258,89 @@ canvas{width:100%;background:var(--card);border-radius:12px;}
 'use strict';
 
 /* =====================================================================
-   DATA — hard-coded 8-week programme, no-equipment session, glossary.
-   Set counts and weekly plyometric volumes come from the source plan.
-   Exercises share an `id` (matching the glossary key) across variants
-   so progress/PR tracking aggregates correctly regardless of which
-   day/week label was used ("Lateral raise (8+5 lb combo)" vs "Lateral raise").
+   PROGRAM — nothing is hard-coded. The workout program (weeks, days,
+   exercises, the optional away-day session, and the glossary) is loaded
+   from JSON that the user imports on the Settings screen and that lives
+   in Storage under the "program" key. Swapping in a different program —
+   a different split, more/fewer days, a fixed N-week block vs a cycle
+   that repeats forever — needs no code change, only a different import.
+
+   Program JSON shape (schemaVersion 1):
+   {
+     schemaVersion: 1,
+     meta: {
+       programName: string,
+       unitLabel: string,        // e.g. "Week" or "Cycle" — used in the Today header
+       cycleLengthDays: number,  // days per repeating unit (7 for a calendar week, 6 for a rotating split, etc.)
+       repeats: boolean,         // true = loop back to week 1 forever once the last defined week ends;
+                                  // false = show "Programme complete" once the last week ends
+       description: string       // optional longer note about the program's rules
+     },
+     weeks: [
+       {
+         number: number,
+         phase: string,          // optional subtitle
+         note: string,           // optional banner shown on the Today screen for this week/cycle
+         days: [                 // exactly meta.cycleLengthDays entries
+           {
+             label: string,      // e.g. "Upper A", "Push", "Rest"
+             rest: boolean,
+             exercises: [
+               {
+                 id: string,           // kebab-case, stable across the program (reuse ids for the
+                                       // same exercise across days so Progress/PRs track correctly)
+                 name: string,
+                 target: string,
+                 sets: number,
+                 hasWeight: boolean,
+                 inputLabel: "reps" | "seconds" | "metres",
+                 optional: boolean,   // away-day style include/exclude toggle
+                 note: string | null  // optional footnote under the target text
+               }
+             ]
+           }
+         ]
+       }
+     ],
+     awayDay: { label: string, exercises: [ ...same exercise shape... ] } | undefined,
+     glossary: [ { id: string, name: string, description: string } ]
+   }
 ===================================================================== */
+let Program = null;
 
-// Canonical exercise metadata: id, display name, whether it takes a weight, and the unit label for the reps field.
-const EX = {
-  broadJumps: {id:'broad-jumps', name:'Broad jumps', hasWeight:false, inputLabel:'metres'},
-  squatJumps: {id:'squat-jumps', name:'Squat jumps', hasWeight:false, inputLabel:'metres'},
-  slBounds: {id:'single-leg-bounds', name:'Single-leg bounds', hasWeight:false, inputLabel:'metres'},
-  shortSprints15: {id:'short-sprints', name:'Short sprints (15m)', hasWeight:false, inputLabel:'metres'},
-  shortSprints20: {id:'short-sprints', name:'Short sprints (20m)', hasWeight:false, inputLabel:'metres'},
-  chestPress: {id:'chest-press', name:'Chest press (machine)', hasWeight:true, inputLabel:'reps'},
-  rowsMachine: {id:'rows-machine', name:'Rows (machine)', hasWeight:true, inputLabel:'reps'},
-  latPulldown: {id:'lat-pulldown', name:'Lat pulldown (high cable)', hasWeight:true, inputLabel:'reps'},
-  lateralRaiseA: {id:'lateral-raise', name:'Lateral raise (8+5 lb combo)', hasWeight:true, inputLabel:'reps'},
-  lateralRaiseBC: {id:'lateral-raise', name:'Lateral raise', hasWeight:true, inputLabel:'reps'},
-  tricepExtA: {id:'tricep-extension', name:'Tricep extension (high cable)', hasWeight:true, inputLabel:'reps'},
-  tricepExtBC: {id:'tricep-extension', name:'Tricep extension', hasWeight:true, inputLabel:'reps'},
-  hammerCurls: {id:'hammer-curls', name:'Hammer curls (40 lb)', hasWeight:true, inputLabel:'reps'},
-  pullUps: {id:'pull-ups', name:'Pull-ups', hasWeight:false, inputLabel:'reps'},
-  ringDips: {id:'ring-dips', name:'Ring dips', hasWeight:false, inputLabel:'reps'},
-  wshpuA: {id:'wshpu', name:'Wall-supported handstand push-up (controlled negative)', hasWeight:false, inputLabel:'reps'},
-  wshpuBC: {id:'wshpu', name:'Wall-supported handstand push-up (controlled negative)', hasWeight:false, inputLabel:'reps'},
-  wallWalkA: {id:'wall-walk', name:'Wall walk', hasWeight:false, inputLabel:'metres'},
-  wallWalkBC: {id:'wall-walk', name:'Wall walk', hasWeight:false, inputLabel:'metres'},
-  tuckFrontLever: {id:'tuck-front-lever', name:'Tuck front lever hold', hasWeight:false, inputLabel:'seconds'},
-  lSitHold: {id:'l-sit-hold', name:'L-sit hold', hasWeight:false, inputLabel:'seconds'},
-  muscleUp: {id:'muscle-up', name:'Muscle-up (rings)', hasWeight:false, inputLabel:'reps'},
-  nordicCurl: {id:'nordic-curl', name:'Nordic curl (or slow-eccentric hamstring lowering)', hasWeight:false, inputLabel:'reps'},
-  quadExt: {id:'quad-extension', name:'Quad extension (machine)', hasWeight:true, inputLabel:'reps'},
-  slRdl: {id:'single-leg-rdl', name:'Single-leg RDL (dumbbell)', hasWeight:true, inputLabel:'reps'},
-  bulgarianSplitSquat: {id:'bulgarian-split-squat', name:'Bulgarian split squat (dumbbell)', hasWeight:true, inputLabel:'reps'},
-  standingCalfRaise: {id:'standing-calf-raise', name:'Standing calf raise (dumbbell)', hasWeight:true, inputLabel:'reps'},
-  hollowBodyHold: {id:'hollow-body-hold', name:'Hollow body hold', hasWeight:false, inputLabel:'seconds'},
-  pikePushups: {id:'pike-pushups', name:'Pike push-ups (feet elevated)', hasWeight:false, inputLabel:'reps'},
-  pseudoPlanchePushups: {id:'pseudo-planche-pushups', name:'Pseudo-planche push-ups', hasWeight:false, inputLabel:'reps'},
-  diamondPushups: {id:'diamond-pushups', name:'Diamond push-ups', hasWeight:false, inputLabel:'reps'},
-  freestandingHandstand: {id:'freestanding-handstand', name:'Freestanding handstand practice', hasWeight:false, inputLabel:'seconds'},
-  wallWalksAway: {id:'wall-walk', name:'Wall walks (if wall available)', hasWeight:false, inputLabel:'metres', optional:true},
-  sprintsAway: {id:'short-sprints', name:'Sprints (15-20m)', hasWeight:false, inputLabel:'metres'},
-  pullUpsAway: {id:'pull-ups', name:'Pull-ups (if bar available)', hasWeight:false, inputLabel:'reps', optional:true},
-  tuckFrontLeverAway: {id:'tuck-front-lever', name:'Tuck front lever hold (if bar available)', hasWeight:false, inputLabel:'seconds', optional:true},
-  dipsAway: {id:'dips-rings', name:'Dips (if surface available)', hasWeight:false, inputLabel:'reps', optional:true},
-  proneYTW: {id:'prone-ytw', name:'Prone Y-T-W raises (face down)', hasWeight:false, inputLabel:'reps'},
-  reverseSnowAngels: {id:'reverse-snow-angels', name:'Reverse snow angels (prone)', hasWeight:false, inputLabel:'reps'},
-  supermanHold: {id:'superman-hold', name:'Superman hold', hasWeight:false, inputLabel:'seconds'},
-  lSitAway: {id:'l-sit-hold', name:'L-sit (palms flat on ground)', hasWeight:false, inputLabel:'seconds'},
-  plancheLean: {id:'planche-lean', name:'Planche lean (push-up position, lean past wrists)', hasWeight:false, inputLabel:'seconds'},
-  vUps: {id:'v-ups', name:'V-ups or tuck-ups', hasWeight:false, inputLabel:'reps'}
-};
-
-// Builds one exercise instance for a specific day/week (target text + set count + optional footnote).
-function mk(meta, target, sets, note){
-  return {
-    id: meta.id, name: meta.name, target: target, sets: sets,
-    hasWeight: meta.hasWeight, inputLabel: meta.inputLabel,
-    optional: !!meta.optional, note: note || null
-  };
+function loadProgram(){
+  Program = Storage.getProgram();
 }
 
-function upperADay(notes){
-  notes = notes || {};
-  return [
-    mk(EX.chestPress, '7–9 reps to failure', 2),
-    mk(EX.rowsMachine, '7–9 reps to failure', 2),
-    mk(EX.lateralRaiseA, '7–9 reps to failure', 2),
-    mk(EX.tricepExtA, '7–9 reps to failure', 2),
-    mk(EX.hammerCurls, '7–9 reps to failure', 2),
-    mk(EX.pullUps, 'Max reps', 4),
-    mk(EX.ringDips, 'Max reps', 3),
-    mk(EX.wshpuA, '3–5 sec controlled descent, max reps', 3, notes.wshpu),
-    mk(EX.wallWalkA, 'Max distance/height toward vertical', 3, notes.wallWalk),
-    mk(EX.tuckFrontLever, 'Max hold time', 3, notes.tuckFrontLever),
-    mk(EX.lSitHold, 'Max hold time', 3)
-  ];
-}
-
-function upperBDay(notes){
-  notes = notes || {};
-  return [
-    mk(EX.chestPress, '7–9 reps to failure', 2),
-    mk(EX.latPulldown, '7–9 reps to failure', 2),
-    mk(EX.lateralRaiseBC, '7–9 reps to failure', 2),
-    mk(EX.tricepExtBC, '7–9 reps to failure', 2),
-    mk(EX.hammerCurls, '7–9 reps to failure', 2),
-    mk(EX.pullUps, 'Max reps', 4),
-    mk(EX.ringDips, 'Max reps', 3),
-    mk(EX.wshpuBC, 'Max reps', 3, notes.wshpu),
-    mk(EX.wallWalkBC, 'Max distance/height', 3, notes.wallWalk),
-    mk(EX.tuckFrontLever, 'Max hold time', 3, notes.tuckFrontLever),
-    mk(EX.lSitHold, 'Max hold time', 3),
-    mk(EX.muscleUp, 'Max clean reps', 3)
-  ];
-}
-
-function upperCDay(notes){
-  notes = notes || {};
-  return [
-    mk(EX.chestPress, '7–9 reps to failure', 2),
-    mk(EX.rowsMachine, '7–9 reps to failure', 2),
-    mk(EX.lateralRaiseBC, '7–9 reps to failure', 2),
-    mk(EX.tricepExtBC, '7–9 reps to failure', 2),
-    mk(EX.hammerCurls, '7–9 reps to failure', 2),
-    mk(EX.pullUps, 'Max reps', 4),
-    mk(EX.ringDips, 'Max reps', 3),
-    mk(EX.wshpuBC, 'Max reps', 3, notes.wshpu),
-    mk(EX.wallWalkBC, 'Max distance/height', 3, notes.wallWalk),
-    mk(EX.tuckFrontLever, 'Max hold time', 3, notes.tuckFrontLever),
-    mk(EX.lSitHold, 'Max hold time', 3),
-    mk(EX.muscleUp, 'Max clean reps', 3)
-  ];
-}
-
-function lowerDay(cfg){
-  const sprintMeta = cfg.sprintDist === 15 ? EX.shortSprints15 : EX.shortSprints20;
-  const list = [
-    mk(EX.broadJumps, 'Max distance', cfg.broad),
-    mk(EX.squatJumps, 'Max height/explosiveness', cfg.squat),
-    mk(EX.slBounds, 'Max distance per bound', cfg.bounds),
-    mk(sprintMeta, 'Max acceleration effort', cfg.sprints)
-  ];
-  if(cfg.nordic){
-    list.push(mk(EX.nordicCurl, 'Controlled max-effort eccentric', 3));
+// Every exercise referenced anywhere in the program, deduped by id — used by
+// the Progress dropdowns and the PR list. Recomputed on demand since Program
+// can change at runtime (importing a new plan).
+function buildAllExercisesById(){
+  const map = {};
+  if(!Program) return map;
+  const glossMap = {};
+  (Program.glossary || []).forEach(function(g){ glossMap[g.id] = g; });
+  function ingest(ex){
+    if(!map[ex.id]){
+      const g = glossMap[ex.id];
+      map[ex.id] = {id: ex.id, name: g ? g.name : ex.name, hasWeight: ex.hasWeight, inputLabel: ex.inputLabel};
+    }
   }
-  list.push(mk(EX.quadExt, '7–9 reps to failure', 2));
-  list.push(mk(EX.slRdl, '7–9 reps to failure', 2));
-  list.push(mk(EX.bulgarianSplitSquat, '7–9 reps to failure', 2));
-  list.push(mk(EX.standingCalfRaise, '7–9 reps to failure', 2));
-  list.push(mk(EX.hollowBodyHold, 'Max hold time', 3));
-  return list;
+  (Program.weeks || []).forEach(function(w){
+    (w.days || []).forEach(function(d){ (d.exercises || []).forEach(ingest); });
+  });
+  if(Program.awayDay && Program.awayDay.exercises) Program.awayDay.exercises.forEach(ingest);
+  return map;
 }
 
-function buildWeek(number, phase, note, lowerCfg, upperNotes){
-  return {
-    number: number,
-    phase: phase,
-    note: note || '',
-    days: [
-      {id:'day1', label:'Upper A', rest:false, exercises: upperADay(upperNotes)},
-      {id:'day2', label:'Lower A', rest:false, exercises: lowerDay(lowerCfg)},
-      {id:'day3', label:'Upper B', rest:false, exercises: upperBDay(upperNotes)},
-      {id:'day4', label:'Lower B', rest:false, exercises: lowerDay(lowerCfg)},
-      {id:'day5', label:'Upper C', rest:false, exercises: upperCDay(upperNotes)},
-      {id:'day6', label:'Lower C', rest:false, exercises: lowerDay(lowerCfg)},
-      {id:'day7', label:'Rest', rest:true, exercises: []}
-    ]
-  };
+function findGlossaryEntry(exId){
+  if(!Program || !Program.glossary) return null;
+  return Program.glossary.find(function(g){ return g.id === exId; }) || null;
 }
 
-const WEEKS = [
-  buildWeek(1, 'Phase 1: Explosive Power Priority', '',
-    {broad:4,squat:4,bounds:3,sprints:6,sprintDist:15}, {}),
-  buildWeek(2, 'Phase 1: Explosive Power Priority',
-    'Aim to increase load, reps, or hold time from last week on every exercise where possible.',
-    {broad:4,squat:4,bounds:3,sprints:6,sprintDist:15}, {}),
-  buildWeek(3, 'Phase 1: Explosive Power Priority — Volume Increase',
-    'Front lever note: if tuck hold exceeds 30 seconds for all 3 sets, progress to advanced tuck front lever.',
-    {broad:5,squat:4,bounds:3,sprints:6,sprintDist:20},
-    {tuckFrontLever:'If tuck hold exceeds 30 seconds for all 3 sets, progress to advanced tuck front lever.'}),
-  buildWeek(4, 'Phase 1: Peak Explosive Load',
-    'This is the final high-volume plyometric week. Push for personal bests in jump distance/height and sprint effort.',
-    {broad:5,squat:5,bounds:4,sprints:7,sprintDist:20}, {}),
-  buildWeek(5, 'Phase 2: Strength & Skill Progression',
-    'Weighted lifts: increase load now that plyometric fatigue is reduced — aim to push loads harder this phase.',
-    {broad:2,squat:2,bounds:2,sprints:4,sprintDist:20,nordic:true},
-    {
-      wshpu:'Handstand push-up: begin reducing wall dependency — attempt brief holds with lighter wall contact.',
-      tuckFrontLever:'Front lever: progress toward advanced tuck or straddle hold if not already there.'
-    }),
-  buildWeek(6, 'Phase 2: Strength & Skill Progression',
-    'Continue increasing load on weighted lifts and hold time on skill work from Week 5.',
-    {broad:2,squat:2,bounds:2,sprints:4,sprintDist:20,nordic:true}, {}),
-  buildWeek(7, 'Phase 2: Late-Stage Skill Push', '',
-    {broad:2,squat:2,bounds:2,sprints:4,sprintDist:20,nordic:true},
-    {
-      wshpu:'Handstand push-up: attempt brief freestanding balance (no wall contact) between reps if control allows.',
-      wallWalk:'Wall walk: push for full vertical wall walk with a brief held pause at the top.',
-      tuckFrontLever:'Front lever: attempt straddle or full front lever hold if advanced tuck feels controlled for 20+ seconds.'
-    }),
-  buildWeek(8, 'Phase 2: Final Week — Testing & Consolidation',
-    'Final week of the block — where relevant, treat top sets as a test of progress: max pull-up reps, longest front lever hold, chest press proxy load for bench, best sprint effort, longest handstand push-up wall-assisted or freestanding hold.',
-    {broad:2,squat:2,bounds:2,sprints:4,sprintDist:20,nordic:true}, {})
-];
-
-// No-equipment "away day" session — 4 blocks. Optional rows require a bar/branch/dip surface.
-const NO_EQUIP = {
-  blocks: [
-    {name:'Explosive Lower Body', exercises:[
-      mk(EX.broadJumps, 'Max distance', 4),
-      mk(EX.squatJumps, 'Max height / explosiveness', 4),
-      mk(EX.slBounds, 'Max distance per bound', 3),
-      mk(EX.sprintsAway, 'Max acceleration effort', 5)
-    ]},
-    {name:'Upper Body Push', exercises:[
-      mk(EX.pikePushups, 'Max reps', 3),
-      mk(EX.pseudoPlanchePushups, 'Max reps', 3),
-      mk(EX.diamondPushups, 'Max reps', 3),
-      mk(EX.freestandingHandstand, '10–15 min: kick-ups, holds, bail practice', 1),
-      mk(EX.wallWalksAway, 'Max distance / height', 3)
-    ]},
-    {name:'Upper Body Pull', exercises:[
-      mk(EX.pullUpsAway, 'Max reps', 4),
-      mk(EX.tuckFrontLeverAway, 'Max hold time', 3),
-      mk(EX.dipsAway, 'Max reps', 3),
-      mk(EX.proneYTW, '8–10 reps each position', 2),
-      mk(EX.reverseSnowAngels, '8–10 slow reps', 3),
-      mk(EX.supermanHold, 'Max hold time', 3)
-    ]},
-    {name:'Core & Skill Work', exercises:[
-      mk(EX.hollowBodyHold, 'Max hold time', 3),
-      mk(EX.lSitAway, 'Max hold time', 3),
-      mk(EX.plancheLean, '15–20 sec hold', 3),
-      mk(EX.vUps, '12–15 reps', 3)
-    ]}
-  ]
-};
-NO_EQUIP.exercises = NO_EQUIP.blocks.reduce(function(acc, b){ return acc.concat(b.exercises); }, []);
-
-// Full exercise glossary, alphabetical, keyed by the same `id` used in EX above.
-const GLOSSARY = [
-  {id:'broad-jumps', name:'Broad jumps', description:'A horizontal plyometric jump. Stand feet shoulder-width apart, swing the arms back, hinge at the hips, then explode forward driving the arms for momentum. Land softly on both feet with knees bent. Each set is multiple jumps for distance; reset fully between reps.'},
-  {id:'bulgarian-split-squat', name:'Bulgarian split squat', description:'A single-leg squat with the rear foot elevated on a surface roughly knee height behind you. Lower the front knee toward the floor in a controlled descent, keeping the torso upright, then drive back up through the front heel. Holding a dumbbell in each hand adds load. Demands balance, hip flexor mobility, and single-leg quad strength.'},
-  {id:'chest-press', name:'Chest press (machine)', description:"A horizontal push on the machine's chest press station. Grip the handles at chest height and press to full arm extension, then return under control. The machine path removes stabiliser demand compared to a barbell, making it a practical proxy for bench press strength when no barbell is available."},
-  {id:'diamond-pushups', name:'Diamond push-ups', description:'A push-up with the hands placed close together beneath the sternum, thumbs and index fingers forming a diamond shape. This geometry shifts the primary load from the chest to the triceps and inner pectorals. Lower the chest toward the hands and press back up.'},
-  {id:'dips-rings', name:'Dips (rings)', description:'A vertical push performed on gymnastics rings. Grip a ring in each hand, start at the top with arms locked, lower until the upper arms are roughly parallel to the floor, then press back up. Rings are unstable compared to fixed bars, dramatically increasing demand on shoulder stabilisers and chest. Do not use parallettes for this exercise.'},
-  {id:'freestanding-handstand', name:'Freestanding handstand practice', description:'Kick-up and balance practice for a freestanding inverted hold with no wall contact. The goal is proprioception and balance: practice kick-ups, brief holds, controlled bails, and fingertip pressure adjustments. This is the specific skill wall-supported work cannot train, so away-day sessions are ideal for dedicated freestanding practice.'},
-  {id:'hammer-curls', name:'Hammer curls (40 lb)', description:'A dumbbell curl performed with a neutral (palms-facing-inward) grip, like holding a hammer. This shifts emphasis toward the brachialis and brachioradialis in addition to the bicep, building overall arm thickness. Use the 40 lb dumbbell for a loaded stimulus near the end of the session.'},
-  {id:'hollow-body-hold', name:'Hollow body hold', description:'A core isometric hold: lie on your back, press the lower back firmly into the floor, extend arms overhead and legs out low, and hold. The body forms a slight concave shape. A strong hollow is the foundational position for all gymnastics movements and directly supports handstands, front levers, and muscle-ups.'},
-  {id:'l-sit-hold', name:'L-sit hold', description:"An isometric hold where the body is supported on the hands with legs extended horizontally, forming an 'L' shape. On a flat floor it is harder than on parallettes because the hips must clear the ground with no height advantage. Builds hip flexor strength, compression, and tricep lock-out stability."},
-  {id:'lat-pulldown', name:'Lat pulldown (high cable)', description:'A vertical pulling exercise on the high cable station. Grip the bar or attachment wide, sit with thighs secured, and pull the bar down to chest height while driving the elbows down and back. Release slowly to full arm extension. Primarily targets the latissimus dorsi and builds pulling strength alongside pull-ups.'},
-  {id:'lateral-raise', name:'Lateral raise', description:'A shoulder isolation exercise. With a dumbbell in each hand, raise both arms out to the sides to shoulder height with a slight forward tilt, then lower under control. Targets the medial deltoid. An 8 lb plus 5 lb dumbbell held together creates a 13 lb combination when heavier dumbbells are unavailable.'},
-  {id:'muscle-up', name:'Muscle-up (rings)', description:'An advanced combined pulling and pushing movement on gymnastics rings. Begin in a dead hang, perform an explosive pull driving the rings to hip level, transition the wrists over the top of the rings, and finish by pressing to a straight-arm support. Requires pulling strength, explosive power, and a skilled transition.'},
-  {id:'nordic-curl', name:'Nordic curl', description:'A demanding hamstring eccentric exercise. Anchor the feet under something immovable, start kneeling upright, and lower the body toward the floor as slowly as possible using only hamstring tension. Use the hands to catch yourself at the bottom and push back to the start. Builds the hamstring resilience that reduces sprint and jump injury risk.'},
-  {id:'pike-pushups', name:'Pike push-ups (feet elevated)', description:'A shoulder-dominant push-up with the hips raised high so the body forms an inverted V. Elevating the feet on a surface increases the angle toward vertical, placing more load on the anterior deltoids. The primary bodyweight substitute for overhead pressing and handstand push-up strength on equipment-free days.'},
-  {id:'planche-lean', name:'Planche lean', description:'A static hold in a push-up position with the shoulders leaning several inches forward of the wrists. This dramatically increases the straight-arm load on the anterior shoulders and chest. Directly trains the pressing strength pattern required for a press-to-handstand.'},
-  {id:'prone-ytw', name:'Prone Y-T-W raises', description:'Three consecutive rear-chain shoulder exercises performed lying face down. Lift the arms to spell the letter: Y (arms angled overhead), T (arms straight out to the sides), W (elbows bent at 90° with hands up). Targets rear deltoids, lower traps, and rotator cuff — the stabilisers that resist shoulder impingement under heavy pressing load.'},
-  {id:'pseudo-planche-pushups', name:'Pseudo-planche push-ups', description:'A push-up with the hands rotated to point backward and placed beside the hips rather than at shoulder level. The body must lean forward to maintain balance, shifting load onto the front deltoids and chest in a straight-arm position. A direct precursor to planche skill development.'},
-  {id:'pull-ups', name:'Pull-ups', description:'A vertical pulling exercise on a fixed bar. Hang with palms facing away (overhand grip), pull until the chin clears the bar, and lower under control. The foundational upper-body pull. At high rep counts it also serves as skill-specific endurance for front lever and muscle-up progressions.'},
-  {id:'quad-extension', name:'Quad extension (machine)', description:"A seated isolation exercise on the machine's leg extension station. Sit with the padded arm across the shins, extend the knees to full lock-out, and lower under control. Isolates the quadriceps directly without requiring balance, making it a useful complement to the compound lower-body movements in this programme."},
-  {id:'reverse-snow-angels', name:'Reverse snow angels (prone)', description:'Lie face down with arms extended overhead just above the floor. Slowly sweep both arms in an arc down toward the hips, keeping them elevated throughout, then return. Activates the entire posterior shoulder girdle and middle back. A low-load scapular stabiliser exercise that supports heavy overhead pressing.'},
-  {id:'ring-dips', name:'Ring dips', description:'Dips performed on gymnastics rings, which are inherently unstable and require continuous shoulder stabilisation throughout the movement. Start at the top with arms locked and rings turned out slightly, lower under control until shoulders are below elbows, and press back up. Significantly more demanding on the rotator cuff than bar dips.'},
-  {id:'rows-machine', name:'Rows (machine)', description:"A horizontal pulling exercise on the machine's cable row station. Grip the handles, sit upright, and pull toward the lower chest while squeezing the shoulder blades together. Release slowly to full arm extension. Targets the rhomboids, mid-trapezius, rear deltoids, and biceps."},
-  {id:'short-sprints', name:'Short sprints', description:'All-out acceleration sprints over 15 or 20 metres from a standing start. The focus is maximum effort from the first stride. Full recovery between sets (at least 60–90 seconds). Directly trains the first-step explosiveness and acceleration mechanics that transfer to soccer sprint speed and vertical jump power.'},
-  {id:'single-leg-bounds', name:'Single-leg bounds', description:'A plyometric bounding exercise: push off one foot explosively, drive the opposite knee up, and cover maximum horizontal distance before landing on the other foot. Alternating legs each stride. Trains single-leg power and the elastic energy storage used in sprint acceleration and cutting movements.'},
-  {id:'single-leg-rdl', name:'Single-leg RDL (dumbbell)', description:'A Romanian deadlift performed on one leg. Hold a dumbbell in the hand opposite the stance leg, hinge forward at the hip while extending the free leg behind you, and lower the dumbbell toward the floor. Return to standing by driving the hip forward. Trains the hamstrings, glutes, and hip stability simultaneously.'},
-  {id:'squat-jumps', name:'Squat jumps', description:'A vertical plyometric exercise. Lower into a squat then explode upward as high as possible, fully extending the hips, knees, and ankles at take-off. Land softly and immediately reset for the next rep. Directly trains vertical jump height and the triple-extension mechanics needed for soccer headers and first-step acceleration.'},
-  {id:'standing-calf-raise', name:'Standing calf raise (dumbbell)', description:'Hold a dumbbell at your side, stand on the edge of a step or flat ground, and rise onto the balls of the feet as high as possible, then lower under control. Trains the gastrocnemius and soleus, the primary muscles generating propulsive force in sprinting and jumping take-off.'},
-  {id:'superman-hold', name:'Superman hold', description:'Lie face down with arms extended overhead. Simultaneously lift the arms, chest, and legs off the floor and hold. Trains the entire posterior chain — erectors, glutes, hamstrings, and rear deltoids — as a low-load complement to heavier pulling and hip hinge work.'},
-  {id:'tuck-front-lever', name:'Tuck front lever hold', description:'A gymnastics isometric hold on a pull-up bar or rings. From a dead hang, pull the body horizontal and hold with knees tucked tightly to the chest. The back must be straight, hips level, and arms locked. A stepping stone toward the full front lever. Progress to advanced tuck (hips extended, knees still bent) once a solid tuck hold exceeds 30 seconds.'},
-  {id:'tricep-extension', name:'Tricep extension (high cable)', description:'A tricep isolation exercise on the high cable pulley. Face the machine, grip a rope or bar attachment, and push the attachment downward to full elbow extension while keeping the upper arms pinned at the sides. Return slowly. Isolates the triceps, the primary movers in all pressing movements including the chest press and handstand push-up.'},
-  {id:'v-ups', name:'V-ups', description:'A dynamic core exercise: lie flat on your back, then simultaneously lift both straight legs and your upper body, reaching the hands toward the feet so the body forms a V. Lower with control. Trains the hip flexors and rectus abdominis through their full range, complementing the isometric hollow body hold.'},
-  {id:'wall-walk', name:'Wall walk', description:'Begin in a push-up position with feet against the base of a wall. Walk the feet up the wall while walking the hands backward toward it, until reaching a near-vertical handstand position. Walk back down under control. Builds straight-arm pressing strength and shoulder stability in an overhead position — directly training toward a press-to-handstand.'},
-  {id:'wshpu', name:'Wall-supported handstand push-up (controlled negative)', description:'A handstand push-up with the feet resting against a wall for balance support. Kick up into a wall handstand, then lower the head toward the floor over a controlled 3–5 second count, and press back up. The wall removes the balance demand so the session focuses purely on pressing strength toward the freestanding press-to-handstand goal.'}
-];
-const GLOSSARY_BY_ID = {};
-GLOSSARY.forEach(function(g){ GLOSSARY_BY_ID[g.id] = g; });
+function hasAwayDay(){
+  return !!(Program && Program.awayDay && Program.awayDay.exercises && Program.awayDay.exercises.length);
+}
 
 /* =====================================================================
    STORAGE — the only module that touches localStorage directly.
@@ -553,6 +377,9 @@ const Storage = {
   // -- domain helpers, still routed through get/set above --
   getPrefs(){ return Object.assign({}, DEFAULT_PREFS, this.get('prefs', {})); },
   setPrefs(p){ this.set('prefs', p); },
+  // The workout program itself (weeks/days/exercises/glossary) — imported JSON, not hard-coded.
+  getProgram(){ return this.get('program', null); },
+  setProgram(program){ this.set('program', program); },
   getLogs(){ return this.get('logs', {}); },
   getLog(dateISO){ const logs = this.getLogs(); return logs[dateISO] || null; },
   // Per-day-label custom exercise ordering (e.g. "Upper A" -> [id, id, ...]), set via drag-to-reorder.
@@ -574,7 +401,8 @@ const Storage = {
       exportedAt: new Date().toISOString(),
       prefs: this.getPrefs(),
       logs: this.getLogs(),
-      exerciseOrder: this.getExerciseOrders()
+      exerciseOrder: this.getExerciseOrders(),
+      program: this.getProgram()
     };
   }
 };
@@ -608,17 +436,33 @@ const Utils = {
   },
 
   // Maps a calendar date to {week, day} (1-indexed) given the configured start date.
-  // Returns null if no start date is set or the date precedes Week 1 Day 1.
+  // Returns null if no program is loaded, no start date is set, or the date precedes Week 1 Day 1.
   getWeekDay(iso, startDateIso){
-    if(!startDateIso) return null;
+    if(!startDateIso || !Program) return null;
     const diff = this.diffDaysISO(iso, startDateIso);
     if(diff < 0) return null;
-    return { week: Math.floor(diff / 7) + 1, day: (diff % 7) + 1 };
+    const cycleLen = Program.meta.cycleLengthDays;
+    return { week: Math.floor(diff / cycleLen) + 1, day: (diff % cycleLen) + 1 };
   },
 
+  // Resolves a raw (ever-increasing) week number to an index into Program.weeks,
+  // wrapping around if the program repeats. Returns null once past the program's
+  // end and it doesn't repeat.
+  resolveWeekIndex(week){
+    if(!Program || !Program.weeks || !Program.weeks.length) return null;
+    const total = Program.weeks.length;
+    if(week <= total) return week - 1;
+    if(Program.meta.repeats) return (week - 1) % total;
+    return null;
+  },
+  isPastProgramEnd(week){ return this.resolveWeekIndex(week) === null; },
+  getWeekEntry(week){
+    const idx = this.resolveWeekIndex(week);
+    return idx === null ? null : Program.weeks[idx];
+  },
   getDayData(week, day){
-    if(week < 1 || week > 8) return null;
-    return WEEKS[week - 1].days[day - 1];
+    const weekEntry = this.getWeekEntry(week);
+    return weekEntry ? weekEntry.days[day - 1] : null;
   },
 
   formatClock(totalSeconds){
@@ -640,13 +484,13 @@ const Utils = {
   // today not being finished yet doesn't break it either (only a *missed* training day does).
   computeStreak(){
     const prefs = Storage.getPrefs();
-    if(!prefs.startDate) return 0;
+    if(!prefs.startDate || !Program) return 0;
     let count = 0;
     let cursor = this.todayISO();
     let isToday = true;
     while(true){
       const wd = this.getWeekDay(cursor, prefs.startDate);
-      if(!wd || wd.week < 1 || wd.week > 8) break;
+      if(!wd || this.isPastProgramEnd(wd.week)) break;
       const day = this.getDayData(wd.week, wd.day);
       if(day.rest){
         cursor = this.addDaysISO(cursor, -1);
@@ -668,14 +512,6 @@ const Utils = {
       break;
     }
     return count;
-  },
-
-  // Session key used to store/retrieve a log entry: plain date for a scheduled day,
-  // or a synthetic key for an away-day swap so it doesn't collide with the scheduled session.
-  sessionExercises(isAway, week, day){
-    if(isAway) return NO_EQUIP.exercises;
-    const d = this.getDayData(week, day);
-    return d ? d.exercises : [];
   },
 
   weightUnitLabel(prefs){ return prefs.unit === 'kg' ? 'kg' : 'lb'; },
@@ -762,13 +598,14 @@ function escapeHtml(str){
 
 /* ---------- shared helpers used by more than one screen ---------- */
 function currentSessionExercises(){
+  if(!Program) return [];
   const prefs = Storage.getPrefs();
   const todayIso = Utils.todayISO();
   const log = Storage.getLog(todayIso);
   const isAway = log ? !!log.isAway : State.today.isAway;
-  if(isAway) return NO_EQUIP.exercises;
+  if(isAway) return (Program.awayDay && Program.awayDay.exercises) || [];
   const wd = Utils.getWeekDay(todayIso, prefs.startDate);
-  if(!wd || wd.week > 8) return [];
+  if(!wd || Utils.isPastProgramEnd(wd.week)) return [];
   const dayData = Utils.getDayData(wd.week, wd.day);
   return dayData ? dayData.exercises : [];
 }
@@ -828,6 +665,22 @@ function getLastTime(exerciseId, beforeDateIso){
   }
   return null;
 }
+// Same idea as getLastTime, but tied to one specific set position (e.g. "Set 2" every time),
+// since a set note ("too light", "bad form") is only meaningful in the context of that exact set.
+function getLastTimeForSet(exerciseId, setIdx, beforeDateIso){
+  const logs = Storage.getLogs();
+  const dates = Object.keys(logs).filter(function(d){ return d < beforeDateIso; }).sort();
+  for(let i = dates.length - 1; i >= 0; i--){
+    const l = logs[dates[i]];
+    const exLog = l.exercises && l.exercises[exerciseId];
+    if(!exLog) continue;
+    const s = exLog.sets[setIdx];
+    if(!s) continue;
+    if(!s.skipped && (s.reps === null || s.reps === undefined) && !s.setNote) continue;
+    return { date: dates[i], set: s };
+  }
+  return null;
+}
 function computePlates(totalWeight, unit){
   const bar = unit === 'kg' ? 20 : 45;
   const platesAvail = unit === 'kg' ? [20, 15, 10, 5, 2.5, 1.25] : [45, 35, 25, 10, 5, 2.5];
@@ -845,16 +698,16 @@ function computePlates(totalWeight, unit){
 
 /* ---------- Today screen ---------- */
 UI.freshLogDraft = function(dateIso, isAway, wd, dayData){
-  const exercises = isAway ? NO_EQUIP.exercises : (dayData ? dayData.exercises : []);
+  const exercises = isAway ? ((Program.awayDay && Program.awayDay.exercises) || []) : (dayData ? dayData.exercises : []);
   const exMap = {};
   exercises.forEach(function(ex){
-    exMap[ex.id] = { sets: new Array(ex.sets).fill(null).map(function(){ return {reps:null, weight:null, skipped:false}; }) };
+    exMap[ex.id] = { sets: new Array(ex.sets).fill(null).map(function(){ return {reps:null, weight:null, skipped:false, setNote:null}; }) };
   });
   return {
     week: isAway ? null : (wd ? wd.week : null),
     day: isAway ? null : (wd ? wd.day : null),
     isAway: isAway,
-    label: isAway ? 'No-Equipment Session' : ('Week ' + wd.week + ' · Day ' + wd.day + ' — ' + dayData.label),
+    label: isAway ? (Program.awayDay.label || 'No-Equipment Session') : ('Week ' + wd.week + ' · Day ' + wd.day + ' — ' + dayData.label),
     excludedOptional: [],
     exercises: exMap,
     startedAt: null,
@@ -862,8 +715,19 @@ UI.freshLogDraft = function(dateIso, isAway, wd, dayData){
   };
 };
 
+UI.todayNoProgramHTML = function(){
+  return '<div class="card"><p class="card-title">Import a workout program</p>'
+    + '<p class="muted">This app doesn\'t ship with a built-in plan — import a program JSON to get started (Settings screen, or paste a fresh one from the AI prompt generator there).</p>'
+    + '<button class="btn btn-primary btn-block section-gap" data-action="goto-settings">Go to Settings</button>'
+    + '</div>';
+};
+
 UI.renderToday = function(){
   const container = document.getElementById('screen-today');
+  if(!Program){
+    container.innerHTML = UI.todayNoProgramHTML();
+    return;
+  }
   const prefs = Storage.getPrefs();
   if(!prefs.startDate){
     container.innerHTML = UI.todayNoStartDateHTML();
@@ -875,16 +739,18 @@ UI.renderToday = function(){
     container.innerHTML = '<div class="card"><p><strong>Not started yet.</strong></p><p class="muted">Your programme starts on ' + escapeHtml(Utils.formatFriendly(prefs.startDate)) + '.</p></div>';
     return;
   }
-  if(wd.week > 8){
-    container.innerHTML = '<div class="card"><p class="card-title">Programme complete!</p><p class="muted">All 8 weeks are done. Adjust your start date in Settings to run it again.</p></div>';
+  if(Utils.isPastProgramEnd(wd.week)){
+    const totalWeeks = Program.weeks.length;
+    const unitLabel = (Program.meta.unitLabel || 'Week').toLowerCase();
+    container.innerHTML = '<div class="card"><p class="card-title">Programme complete!</p><p class="muted">All ' + totalWeeks + ' ' + unitLabel + (totalWeeks === 1 ? '' : 's') + ' are done. Adjust your start date in Settings to run it again.</p></div>';
     return;
   }
   const dayData = Utils.getDayData(wd.week, wd.day);
   let log = Storage.getLog(todayIso);
-  const isAway = log ? !!log.isAway : State.today.isAway;
+  const isAway = log ? !!log.isAway : (State.today.isAway && hasAwayDay());
   State.today.isAway = isAway;
   const dayKey = currentDayKey(isAway, dayData);
-  const exercises = applyCustomOrder(dayKey, isAway ? NO_EQUIP.exercises : dayData.exercises);
+  const exercises = applyCustomOrder(dayKey, isAway ? Program.awayDay.exercises : dayData.exercises);
   const isRest = dayData.rest && !isAway;
   if(!log) log = UI.freshLogDraft(todayIso, isAway, wd, dayData);
   const finished = !!log.finishedAt;
@@ -892,12 +758,13 @@ UI.renderToday = function(){
 
   let html = '';
   html += UI.todayHeaderHTML(wd, dayData, isAway, log, finished);
-  if(WEEKS[wd.week - 1].note && !isAway){
-    html += '<div class="week-note">' + escapeHtml(WEEKS[wd.week - 1].note) + '</div>';
+  const weekEntry = Utils.getWeekEntry(wd.week);
+  if(weekEntry && weekEntry.note && !isAway){
+    html += '<div class="week-note">' + escapeHtml(weekEntry.note) + '</div>';
   }
   html += UI.timerBannerHTML();
   if(isRest){
-    html += '<div class="card"><p class="card-title">Rest day</p><p class="muted">No scheduled training today. Toggle "Away day?" above if you want to log a no-equipment session anyway.</p></div>';
+    html += '<div class="card"><p class="card-title">Rest day</p><p class="muted">No scheduled training today.' + (hasAwayDay() ? ' Toggle "Away day?" above if you want to log a no-equipment session anyway.' : '') + '</p></div>';
   } else {
     html += '<div id="exercise-list" data-day-key="' + escapeHtml(dayKey) + '">' + UI.exerciseListHTML(exercises, log, locked, isAway, prefs) + '</div>';
     if(!locked) html += UI.finishSessionHTML(exercises, log);
@@ -915,7 +782,7 @@ UI.todayNoStartDateHTML = function(){
 };
 
 UI.todayHeaderHTML = function(wd, dayData, isAway, log, finished){
-  const label = isAway ? 'Away Day — No-Equipment Session' : ('Day ' + wd.day + ' — ' + dayData.label);
+  const label = isAway ? ((Program.awayDay.label || 'Away Day') + ' — No-Equipment Session') : ('Day ' + wd.day + ' — ' + dayData.label);
   let meta = '';
   if(!finished && log.startedAt){
     meta += '<span>Session: <span id="session-clock">' + Utils.formatElapsed(Date.now() - new Date(log.startedAt).getTime()) + '</span></span>';
@@ -929,10 +796,15 @@ UI.todayHeaderHTML = function(wd, dayData, isAway, log, finished){
   const toggleLocked = !!(log.startedAt || finished);
   const switchAction = toggleLocked ? 'noop' : 'toggle-away';
   const switchCls = 'switch' + (isAway ? ' on' : '') + (toggleLocked ? ' disabled' : '');
+  const awayToggleHtml = hasAwayDay()
+    ? '<div class="away-toggle"><span>Away day?</span><button class="' + switchCls + '" data-action="' + switchAction + '"><span class="knob"></span></button></div>'
+    : '';
+  const unitLabel = Program.meta.unitLabel || 'Week';
+  const weekLabel = Program.meta.repeats ? (unitLabel + ' ' + wd.week) : (unitLabel + ' ' + wd.week + ' of ' + Program.weeks.length);
   return '<div class="today-header">'
     + '<div class="header-row">'
-    + '<div><div class="week-label">Week ' + wd.week + ' of 8</div><div class="day-label">' + escapeHtml(label) + '</div></div>'
-    + '<div class="away-toggle"><span>Away day?</span><button class="' + switchCls + '" data-action="' + switchAction + '"><span class="knob"></span></button></div>'
+    + '<div><div class="week-label">' + escapeHtml(weekLabel) + '</div><div class="day-label">' + escapeHtml(label) + '</div></div>'
+    + awayToggleHtml
     + '</div>'
     + (meta ? '<div class="session-meta">' + meta + '</div>' : '')
     + '</div>';
@@ -959,10 +831,13 @@ UI.renderTimerBanner = function(){
 
 UI.setPanelHTML = function(ex, setIdx, log, prefs){
   const unit = Utils.weightUnitLabel(prefs);
-  const last = getLastTime(ex.id, Utils.todayISO());
-  const lastText = last
-    ? ('Last time: ' + formatSetShort(ex, last.set, prefs) + ' (' + Utils.formatFriendly(last.date) + ')')
-    : 'No previous data for this exercise yet.';
+  const last = getLastTimeForSet(ex.id, setIdx, Utils.todayISO());
+  let lastText = 'No previous data for this set yet.';
+  if(last){
+    const base = last.set.skipped ? 'Skipped last time' : ('Last time: ' + formatSetShort(ex, last.set, prefs));
+    const noteSuffix = last.set.setNote ? (' — “' + last.set.setNote + '”') : '';
+    lastText = base + noteSuffix + ' (' + Utils.formatFriendly(last.date) + ')';
+  }
   const repsLabel = ex.inputLabel === 'seconds' ? 'Seconds' : ex.inputLabel === 'metres' ? 'Metres' : 'Reps';
   const weightFieldHtml = ex.hasWeight
     ? ('<div class="field"><label for="w-' + ex.id + '-' + setIdx + '">Weight (' + unit + ')</label>'
@@ -979,6 +854,8 @@ UI.setPanelHTML = function(ex, setIdx, log, prefs){
     + '<div class="field"><label for="r-' + ex.id + '-' + setIdx + '">' + repsLabel + '</label>'
     + '<input type="number" inputmode="decimal" id="r-' + ex.id + '-' + setIdx + '" placeholder="' + repsLabel.toLowerCase() + '"></div>'
     + '</div>'
+    + '<div class="field" style="margin-bottom:8px;"><label for="note-' + ex.id + '-' + setIdx + '">Note (optional)</label>'
+    + '<input type="text" id="note-' + ex.id + '-' + setIdx + '" placeholder="e.g. too light, bad form" maxlength="140"></div>'
     + plateHtml
     + '<div class="panel-actions">'
     + '<button class="btn btn-ghost" data-action="skip-set" data-ex-id="' + ex.id + '" data-set-idx="' + setIdx + '">Skip</button>'
@@ -1054,7 +931,7 @@ UI.startSessionClockIfNeeded = function(log, finished){
 };
 
 UI.showGlossaryModal = function(exId){
-  const g = GLOSSARY_BY_ID[exId];
+  const g = findGlossaryEntry(exId);
   if(!g) return;
   const overlay = document.createElement('div');
   overlay.className = 'modal-overlay';
@@ -1075,6 +952,7 @@ UI.renderNavStreak = function(){
 
 /* ---------- Today screen event handling (delegated) ---------- */
 UI.handleToggleAway = function(){
+  if(!hasAwayDay()) return;
   const todayIso = Utils.todayISO();
   const log = Storage.getLog(todayIso);
   // Guarded in the UI too (the switch renders as disabled/noop once started), this is
@@ -1104,20 +982,22 @@ UI.handleSetAction = function(exId, setIdx, skip){
   const prefs = Storage.getPrefs();
   let log = Storage.getLog(todayIso);
   const wd = Utils.getWeekDay(todayIso, prefs.startDate);
-  const dayData = (wd && wd.week <= 8) ? Utils.getDayData(wd.week, wd.day) : null;
+  const dayData = (wd && !Utils.isPastProgramEnd(wd.week)) ? Utils.getDayData(wd.week, wd.day) : null;
   if(!log) log = UI.freshLogDraft(todayIso, State.today.isAway, wd, dayData);
   const exMeta = findExerciseMeta(exId);
   if(!exMeta) return;
+  const noteEl = document.getElementById('note-' + exId + '-' + setIdx);
+  const setNote = (noteEl && noteEl.value.trim()) ? noteEl.value.trim() : null;
   let entry;
   if(skip){
-    entry = {reps:null, weight:null, skipped:true};
+    entry = {reps:null, weight:null, skipped:true, setNote: setNote};
   } else {
     const repsEl = document.getElementById('r-' + exId + '-' + setIdx);
     const repsVal = repsEl ? repsEl.value : '';
     if(repsVal === ''){ alert('Enter a value before marking done, or use Skip.'); return; }
     const weightEl = exMeta.hasWeight ? document.getElementById('w-' + exId + '-' + setIdx) : null;
     const weightVal = weightEl ? weightEl.value : '';
-    entry = {reps: Number(repsVal), weight: weightVal !== '' ? Number(weightVal) : null, skipped:false};
+    entry = {reps: Number(repsVal), weight: weightVal !== '' ? Number(weightVal) : null, skipped:false, setNote: setNote};
   }
   if(!log.exercises[exId]) log.exercises[exId] = {sets:[]};
   log.exercises[exId].sets[setIdx] = entry;
@@ -1263,6 +1143,7 @@ document.getElementById('screen-today').addEventListener('click', function(e){
     case 'unlock-today': State.today.unlockedDates[Utils.todayISO()] = true; UI.renderToday(); break;
     case 'finish-session': UI.handleFinishSession(); break;
     case 'set-start-date-inline': UI.handleInlineSetStartDate(); break;
+    case 'goto-settings': UI.switchScreen('settings'); break;
     case 'dismiss-timer': dismissRestTimer(); break;
   }
 });
@@ -1279,12 +1160,13 @@ function buildMonthGrid(year, month){
 }
 
 UI.weekSummaryCardHTML = function(prefs, todayIso){
-  if(!prefs.startDate) return '';
+  if(!Program || !prefs.startDate) return '';
   const wd = Utils.getWeekDay(todayIso, prefs.startDate);
-  if(!wd || wd.week > 8) return '';
-  const weekStartIso = Utils.addDaysISO(prefs.startDate, (wd.week - 1) * 7);
+  if(!wd || Utils.isPastProgramEnd(wd.week)) return '';
+  const cycleLen = Program.meta.cycleLengthDays;
+  const weekStartIso = Utils.addDaysISO(prefs.startDate, (wd.week - 1) * cycleLen);
   let loggedCount = 0, totalTrainingDays = 0;
-  for(let d = 1; d <= 7; d++){
+  for(let d = 1; d <= cycleLen; d++){
     const dayData = Utils.getDayData(wd.week, d);
     if(dayData.rest) continue;
     totalTrainingDays++;
@@ -1292,8 +1174,9 @@ UI.weekSummaryCardHTML = function(prefs, todayIso){
     const log = Storage.getLog(dateIso);
     if(log && log.finishedAt) loggedCount++;
   }
+  const unitLabel = Program.meta.unitLabel || 'Week';
   const pct = totalTrainingDays ? Math.round((loggedCount / totalTrainingDays) * 100) : 0;
-  return '<div class="card"><p class="card-title">Week ' + wd.week + ' — ' + loggedCount + ' of ' + totalTrainingDays + ' days logged</p>'
+  return '<div class="card"><p class="card-title">' + escapeHtml(unitLabel) + ' ' + wd.week + ' — ' + loggedCount + ' of ' + totalTrainingDays + ' days logged</p>'
     + '<div class="week-summary-bar"><div class="week-summary-fill" style="width:' + pct + '%"></div></div></div>';
 };
 
@@ -1313,7 +1196,7 @@ UI.calendarGridHTML = function(prefs, todayIso){
     const wd = prefs.startDate ? Utils.getWeekDay(iso, prefs.startDate) : null;
     const log = Storage.getLog(iso);
     let cls = 'cal-cell';
-    if(wd && wd.week >= 1 && wd.week <= 8){
+    if(wd && !Utils.isPastProgramEnd(wd.week)){
       const dayData = Utils.getDayData(wd.week, wd.day);
       if(log && log.finishedAt) cls += ' done';
       else if(log && !log.finishedAt) cls += ' partial';
@@ -1361,8 +1244,10 @@ UI.showDayDetailModal = function(iso){
   let titleSuffix = '';
   if(log){
     // Already logged (or in-progress) — show the read-only summary of what was actually recorded.
-    const dayKey = currentDayKey(log.isAway, (wd && wd.week <= 8) ? Utils.getDayData(wd.week, wd.day) : null);
-    const exercises = applyCustomOrder(dayKey, log.isAway ? NO_EQUIP.exercises : ((wd && wd.week <= 8) ? Utils.getDayData(wd.week, wd.day).exercises : []));
+    const scheduledDayData = (wd && !Utils.isPastProgramEnd(wd.week)) ? Utils.getDayData(wd.week, wd.day) : null;
+    const dayKey = currentDayKey(log.isAway, scheduledDayData);
+    const awayExercises = (Program && Program.awayDay && Program.awayDay.exercises) || [];
+    const exercises = applyCustomOrder(dayKey, log.isAway ? awayExercises : (scheduledDayData ? scheduledDayData.exercises : []));
     bodyHtml += '<p class="readonly-note">' + escapeHtml(log.label || '')
       + (log.finishedAt ? ' · Finished ' + new Date(log.finishedAt).toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'}) : ' · Not finished') + '</p>';
     exercises.forEach(function(ex){
@@ -1375,14 +1260,15 @@ UI.showDayDetailModal = function(iso){
         if(!s || (s.reps === null && !s.skipped)) text = 'Not logged';
         else if(s.skipped) text = 'Skipped';
         else text = formatSetShort(ex, s, prefs);
+        if(s && s.setNote) text += ' — “' + s.setNote + '”';
         bodyHtml += '<div class="day-summary-row"><span>Set ' + (i + 1) + '</span><span>' + escapeHtml(text) + '</span></div>';
       });
       bodyHtml += '</div>';
     });
-  } else if(wd && wd.week >= 1 && wd.week <= 8){
+  } else if(wd && !Utils.isPastProgramEnd(wd.week)){
     // Nothing logged (past, today, or future) — show a view-only preview of what's scheduled.
     const dayData = Utils.getDayData(wd.week, wd.day);
-    titleSuffix = ' — Week ' + wd.week + ' · ' + dayData.label;
+    titleSuffix = ' — ' + (Program.meta.unitLabel || 'Week') + ' ' + wd.week + ' · ' + dayData.label;
     if(dayData.rest){
       bodyHtml = '<p class="muted">Rest day — nothing scheduled.</p>';
     } else {
@@ -1429,15 +1315,8 @@ document.getElementById('screen-calendar').addEventListener('click', function(e)
 });
 
 /* ---------- Progress screen ---------- */
-// De-duplicated master exercise list (by glossary id) used for dropdowns and PRs.
-const ALL_EXERCISES_BY_ID = {};
-Object.keys(EX).forEach(function(k){
-  const meta = EX[k];
-  if(!ALL_EXERCISES_BY_ID[meta.id]){
-    const g = GLOSSARY_BY_ID[meta.id];
-    ALL_EXERCISES_BY_ID[meta.id] = {id: meta.id, name: g ? g.name : meta.name, hasWeight: meta.hasWeight, inputLabel: meta.inputLabel};
-  }
-});
+// Exercise universe for dropdowns/PRs comes from buildAllExercisesById() (see PROGRAM section),
+// recomputed on demand since the loaded program can change at runtime.
 
 function computePR(exId, exMeta){
   const logs = Storage.getLogs();
@@ -1523,11 +1402,14 @@ function drawLineChart(canvas, points){
 }
 
 UI.progressChartTabHTML = function(kind){
-  const list = Object.values(ALL_EXERCISES_BY_ID)
+  const list = Object.values(buildAllExercisesById())
     .filter(function(e){ return e.hasWeight === (kind === 'lifts'); })
     .sort(function(a, b){ return a.name.localeCompare(b.name); });
+  if(!list.length){
+    return '<div class="card"><p class="muted">' + (Program ? 'No matching exercises in the current program.' : 'Import a workout program in Settings to see progress.') + '</p></div>';
+  }
   const selectedKey = kind === 'lifts' ? 'selectedLift' : 'selectedBodyweight';
-  if((!State.progress[selectedKey] || !list.some(function(e){return e.id===State.progress[selectedKey];})) && list.length){
+  if(!State.progress[selectedKey] || !list.some(function(e){return e.id===State.progress[selectedKey];})){
     State.progress[selectedKey] = list[0].id;
   }
   let html = '<select id="progress-select">';
@@ -1544,7 +1426,8 @@ UI.renderChartCanvas = function(){
   const exId = State.progress[selectedKey];
   const canvas = document.getElementById('progress-canvas');
   if(!exId || !canvas) return;
-  const exMeta = ALL_EXERCISES_BY_ID[exId];
+  const exMeta = buildAllExercisesById()[exId];
+  if(!exMeta) return;
   const logs = Storage.getLogs();
   const points = [];
   Object.keys(logs).sort().forEach(function(date){
@@ -1563,7 +1446,8 @@ UI.renderChartCanvas = function(){
 };
 
 UI.progressPRsHTML = function(prefs){
-  const all = Object.values(ALL_EXERCISES_BY_ID).sort(function(a, b){ return a.name.localeCompare(b.name); });
+  const all = Object.values(buildAllExercisesById()).sort(function(a, b){ return a.name.localeCompare(b.name); });
+  if(!all.length) return '<div class="card"><p class="muted">Import a workout program in Settings to start tracking PRs.</p></div>';
   let html = '<div class="card">';
   all.forEach(function(exMeta){
     const best = computePR(exMeta.id, exMeta);
@@ -1606,17 +1490,91 @@ document.getElementById('screen-progress').addEventListener('change', function(e
   }
 });
 
+/* ---------- AI program-generator prompt (copy-to-clipboard, see Settings) ---------- */
+const AI_PROGRAM_PROMPT = 'You are creating a workout program as a single JSON file for a mobile workout-tracking web app. '
++ 'Output ONLY a single valid JSON object — no markdown code fences, no comments, no text before or after it. JSON does not support comments, so do not include any.\n\n'
++ '=== FILL THIS IN BEFORE SENDING ===\n'
++ 'Split / structure preference: [e.g. "Upper/Lower/Push/Pull/Legs/Rest, 6-day rotating cycle" or "Push/Pull/Legs x2, 8-week block" or "Full body, 3 days a week"]\n'
++ 'Equipment available: [e.g. "Home gym: chest press machine, cable row, lat pulldown, adjustable dumbbells up to 50 lb, pull-up bar. No barbell, squat rack, or bench." or "Just a pull-up bar and bodyweight"]\n'
++ 'Primary goals: [e.g. "General strength plus calisthenics skill work (front lever, muscle-up), and soccer-specific power/speed" or "Fat loss and conditioning" or "Powerlifting-style strength"]\n'
++ 'Experience level: [e.g. "beginner, first structured program" / "intermediate, 2 years training" / "advanced"]\n'
++ 'Age / other context: [e.g. "16-year-old male athlete, plays soccer" — include anything relevant to load/volume selection]\n'
++ 'Days per week available to train: [e.g. "6 days on, 1 rest day"]\n'
++ 'Session length constraint: [e.g. "45-60 minutes per session"]\n'
++ 'Injuries / limitations to work around: [e.g. "none" or "mild lower back sensitivity — avoid heavy spinal loading"]\n'
++ 'Weight unit preference: [lb or kg]\n'
++ 'Should the program repeat indefinitely once it finishes, or stop after a fixed number of weeks?: [repeat forever / stop after N weeks]\n'
++ 'Include a no-equipment "away day" alternate session for travel days?: [yes / no]\n'
++ 'Anything else the program should account for: [free text, or "none"]\n\n'
++ '=== OUTPUT SCHEMA (schemaVersion 1) — match this exactly ===\n'
++ '{\n'
++ '  "schemaVersion": 1,\n'
++ '  "meta": {\n'
++ '    "programName": string,            // short, descriptive\n'
++ '    "unitLabel": string,              // what to call one repeating block in the UI header — "Week" for a 7-day cycle, "Cycle" for anything else\n'
++ '    "cycleLengthDays": number,        // how many days before the split repeats — 7 for a calendar week, 6 for a 6-day rotation, etc.\n'
++ '    "repeats": boolean,               // true = loop back to the first week forever once the last defined week ends; false = show "Programme complete" then\n'
++ '    "description": string             // 1-3 sentences: overall rules, volume philosophy, anything a lifter should know up front\n'
++ '  },\n'
++ '  "weeks": [\n'
++ '    {\n'
++ '      "number": 1,\n'
++ '      "phase": string,                // optional subtitle, e.g. "Phase 1: Base Strength" — use "" if not needed\n'
++ '      "note": string,                 // optional banner shown on the Today screen for this week — use "" if not needed\n'
++ '      "days": [                       // MUST contain exactly meta.cycleLengthDays entries, in order, day 1 first\n'
++ '        {\n'
++ '          "label": string,            // e.g. "Upper A", "Push", "Legs", "Rest"\n'
++ '          "rest": boolean,             // true for a rest day (exercises should be [] when true)\n'
++ '          "exercises": [\n'
++ '            {\n'
++ '              "id": string,           // kebab-case, unique per exercise concept, reused across every day/week it appears (this is what Progress/PR charts key off of)\n'
++ '              "name": string,         // display name, may include equipment detail e.g. "Chest press (machine)"\n'
++ '              "target": string,       // e.g. "7-9 reps to failure", "Max reps", "Max hold time", "Max distance"\n'
++ '              "sets": number,\n'
++ '              "hasWeight": boolean,   // true only for exercises where the user enters an external weight (machine/dumbbell/etc.)\n'
++ '              "inputLabel": "reps" | "seconds" | "metres",  // "seconds" for timed holds, "metres" for jumps/bounds/sprints, "reps" for everything else\n'
++ '              "optional": boolean,    // true only for away-day-style include/exclude rows (e.g. "if a bar is available") — false for everything else\n'
++ '              "note": string | null   // optional short footnote under the target text, else null\n'
++ '            }\n'
++ '          ]\n'
++ '        }\n'
++ '        // ...one entry per day, cycleLengthDays entries total...\n'
++ '      ]\n'
++ '    }\n'
++ '    // Add more week objects only if the plan actually changes week to week (progressive overload notes, phases,\n'
++ '    // different volume). If it is a single repeating split with no week-to-week variation, output exactly ONE week object.\n'
++ '  ],\n'
++ '  "awayDay": {                        // OMIT this whole key entirely if the user said no to an away-day session\n'
++ '    "label": string,                  // e.g. "No-Equipment Session"\n'
++ '    "exercises": [ /* same exercise shape as above */ ]\n'
++ '  },\n'
++ '  "glossary": [\n'
++ '    { "id": string, "name": string, "description": string }\n'
++ '    // One entry for EVERY distinct exercise id used anywhere above (including inside awayDay), in alphabetical order by name.\n'
++ '    // description: 2-3 plain-English sentences on how to actually perform the exercise — this is shown to the user when they tap the (i) icon.\n'
++ '    // Every id referenced in weeks/awayDay MUST have a matching glossary entry, and every glossary id must be used somewhere. No orphans either direction.\n'
++ '  ]\n'
++ '}\n\n'
++ '=== RULES ===\n'
++ '1. Return only the JSON object described above — valid, parseable JSON (double-quoted keys/strings, no trailing commas, no comments).\n'
++ '2. Every "days" array must have exactly meta.cycleLengthDays entries, even rest days.\n'
++ '3. Reuse the exact same "id" for the same exercise every time it recurs (same day type across weeks, or the same lift appearing on two different day types) — this is how the app tracks progress and PRs across sessions.\n'
++ '4. Pick sensible, realistic set/rep targets and volumes based on the stated goals, experience level, and equipment — do not invent exercises that need equipment the user does not have.\n'
++ '5. Keep total exercises per training day reasonable for the stated session length.\n'
++ '6. If injuries/limitations were given, actively avoid or substitute movements that would aggravate them, and say so briefly in meta.description.\n';
+
 /* ---------- Settings screen ---------- */
 UI.renderGlossaryList = function(query){
   const listEl = document.getElementById('glossary-list');
   if(!listEl) return;
   const q = query.trim().toLowerCase();
-  const items = GLOSSARY.filter(function(g){
+  const glossary = (Program && Program.glossary) || [];
+  const items = glossary.filter(function(g){
     return !q || g.name.toLowerCase().indexOf(q) !== -1 || g.description.toLowerCase().indexOf(q) !== -1;
-  });
+  }).sort(function(a, b){ return a.name.localeCompare(b.name); });
   listEl.innerHTML = items.map(function(g){
     return '<div class="glossary-entry"><div class="glossary-name">' + escapeHtml(g.name) + '</div><p class="muted">' + escapeHtml(g.description) + '</p></div>';
-  }).join('') || '<p class="muted">No matching exercises.</p>';
+  }).join('') || '<p class="muted">' + (Program ? 'No matching exercises.' : 'Import a workout program to see its glossary.') + '</p>';
 };
 
 UI.renderSettings = function(){
@@ -1644,6 +1602,16 @@ UI.renderSettings = function(){
     + '<button data-plate-choice="on" class="' + (prefs.plateCalcEnabled ? 'active' : '') + '">On</button>'
     + '</div></div>';
   html += '</div>';
+
+  html += '<div class="card">'
+    + '<p class="card-title">Workout program</p>'
+    + (Program
+        ? '<p class="muted" style="margin:6px 0 12px;">Current program: <strong>' + escapeHtml(Program.meta.programName || 'Untitled program') + '</strong></p>'
+        : '<p class="muted" style="margin:6px 0 12px;">No program loaded yet. Import one below, or generate a new one with the AI prompt.</p>')
+    + '<button class="btn btn-block" data-action="import-program" style="margin-bottom:8px;">Import program (.json)</button>'
+    + '<input type="file" id="import-program-file-input" accept="application/json,.json" class="hidden">'
+    + '<button class="btn btn-ghost btn-block" data-action="copy-ai-prompt">Copy AI prompt to create a new program</button>'
+    + '</div>';
 
   html += '<div class="card">'
     + '<p class="card-title">Data</p>'
@@ -1681,6 +1649,7 @@ UI.handleClearData = function(){
   const ok = confirm('This will permanently delete all your logged sessions and preferences. Are you sure?');
   if(!ok) return;
   Storage.clear();
+  loadProgram();
   State.today = {isAway: false, openPanel: null, unlockedDates: {}};
   State.progress = {subtab: 'lifts', selectedLift: null, selectedBodyweight: null};
   applyTheme();
@@ -1689,6 +1658,7 @@ UI.handleClearData = function(){
 
 // Restores a previously exported backup (see Storage.exportAll) so re-visiting the
 // site after an update — or on a new device/browser — picks up right where it left off.
+// Includes the loaded program too, if the backup has one.
 UI.handleImportFile = function(file){
   if(!file) return;
   const reader = new FileReader();
@@ -1709,6 +1679,8 @@ UI.handleImportFile = function(file){
     Storage.set('prefs', Object.assign({}, DEFAULT_PREFS, data.prefs || {}));
     Storage.set('logs', data.logs || {});
     Storage.set('exerciseOrder', data.exerciseOrder || {});
+    if(data.program) Storage.setProgram(data.program);
+    loadProgram();
     State.today = {isAway: false, openPanel: null, unlockedDates: {}};
     State.progress = {subtab: 'lifts', selectedLift: null, selectedBodyweight: null};
     applyTheme();
@@ -1716,6 +1688,65 @@ UI.handleImportFile = function(file){
     alert('Backup imported successfully.');
   };
   reader.readAsText(file);
+};
+
+// Loads a *program definition* (weeks/days/exercises/glossary/away-day) — a different
+// thing from the backup restore above. Replaces whatever program is currently loaded;
+// existing logs are untouched (they're keyed by date/exercise id, not by program).
+UI.handleImportProgramFile = function(file){
+  if(!file) return;
+  const reader = new FileReader();
+  reader.onload = function(){
+    let data;
+    try{
+      data = JSON.parse(reader.result);
+    }catch(err){
+      alert('That file is not valid JSON.');
+      return;
+    }
+    if(!data || typeof data !== 'object' || !data.meta || !Array.isArray(data.weeks) || !data.meta.cycleLengthDays){
+      alert('That file does not look like a workout program (expected meta.cycleLengthDays and a weeks array).');
+      return;
+    }
+    const verb = Program ? 'replace your current program' : 'load this program';
+    const ok = confirm('Importing will ' + verb + '. Your logged history stays intact. Continue?');
+    if(!ok) return;
+    Storage.setProgram(data);
+    loadProgram();
+    State.today = {isAway: false, openPanel: null, unlockedDates: {}};
+    State.progress = {subtab: 'lifts', selectedLift: null, selectedBodyweight: null};
+    UI.renderAll();
+    alert('Program imported: ' + (data.meta.programName || 'Untitled program') + '.');
+  };
+  reader.readAsText(file);
+};
+
+UI.fallbackCopyToClipboard = function(text){
+  const ta = document.createElement('textarea');
+  ta.value = text;
+  ta.style.position = 'fixed';
+  ta.style.left = '-9999px';
+  document.body.appendChild(ta);
+  ta.focus();
+  ta.select();
+  let ok = false;
+  try{ ok = document.execCommand('copy'); }catch(err){ ok = false; }
+  ta.remove();
+  return ok;
+};
+
+UI.handleCopyAiPrompt = function(){
+  const done = function(ok){
+    alert(ok
+      ? 'Prompt copied to clipboard. Paste it into your AI of choice, fill in the bracketed sections, and import the JSON it returns here.'
+      : 'Could not copy automatically — select and copy the prompt manually from the box that follows.');
+    if(!ok) window.prompt('Copy this prompt (Ctrl+C / Cmd+C), then close this box:', AI_PROGRAM_PROMPT);
+  };
+  if(navigator.clipboard && navigator.clipboard.writeText){
+    navigator.clipboard.writeText(AI_PROGRAM_PROMPT).then(function(){ done(true); }).catch(function(){ done(UI.fallbackCopyToClipboard(AI_PROGRAM_PROMPT)); });
+  } else {
+    done(UI.fallbackCopyToClipboard(AI_PROGRAM_PROMPT));
+  }
 };
 
 document.getElementById('screen-settings').addEventListener('click', function(e){
@@ -1749,12 +1780,19 @@ document.getElementById('screen-settings').addEventListener('click', function(e)
   if(actionBtn){
     if(actionBtn.dataset.action === 'export-data') UI.handleExportData();
     if(actionBtn.dataset.action === 'import-data') document.getElementById('import-file-input').click();
+    if(actionBtn.dataset.action === 'import-program') document.getElementById('import-program-file-input').click();
+    if(actionBtn.dataset.action === 'copy-ai-prompt') UI.handleCopyAiPrompt();
     if(actionBtn.dataset.action === 'clear-data') UI.handleClearData();
   }
 });
 document.getElementById('screen-settings').addEventListener('change', function(e){
   if(e.target.id === 'import-file-input' && e.target.files && e.target.files[0]){
     UI.handleImportFile(e.target.files[0]);
+    e.target.value = '';
+    return;
+  }
+  if(e.target.id === 'import-program-file-input' && e.target.files && e.target.files[0]){
+    UI.handleImportProgramFile(e.target.files[0]);
     e.target.value = '';
     return;
   }
@@ -1817,6 +1855,7 @@ document.getElementById('bottom-nav').addEventListener('click', function(e){
 
 (function init(){
   applyTheme();
+  loadProgram();
   UI.renderToday();
   UI.renderNavStreak();
 })();
